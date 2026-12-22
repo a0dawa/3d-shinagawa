@@ -250,13 +250,14 @@ const len = (v) => Math.hypot(v.x, v.y, v.z);
   // 元になった空は正距円筒として読ませる必要がある
   ok('空の写像', X.SKY_TEX.mapping === 303 /* Equirectangular */, 'Equirectangular(303)',
     String(X.SKY_TEX.mapping));
-  // 金属部品(パンタ・台車)も物理ベースに
+  // 金属部品(パンタ)も物理ベースに。台車は塗装とブレーキの粉で艶の無い面(2026-12。9680 の台車・8000系の側面の写真)=
+  // Standard で金属度 0.1〜0.4・粗さ 0.6 以上(以前は金属度 0.70 で、空の青が映って青い金属に見えた)
   let bm = null;
   for (const [nm, m] of [['パンタ枠', X.M_PN], ['舟体', X.M_SH], ['すり板', X.M_PANS], ['台車', X.M_BOG]]) {
     if (m.type !== STD) { bm = bm || [nm, m.type]; continue; }
-    if (!(m.metalness >= 0.5)) bm = bm || [nm, '金属度' + m.metalness];
+    if (nm === '台車' ? !(m.metalness >= 0.1 && m.metalness <= 0.4 && m.roughness >= 0.6) : !(m.metalness >= 0.5)) bm = bm || [nm, '金属度' + m.metalness + '・粗さ' + m.roughness];
   }
-  ok('金属部品が物理ベース', bm === null, 'Standard・金属度≥0.5', bm ? bm.join(' ') : '4点すべて');
+  ok('金属部品が物理ベース', bm === null, 'Standard・パンタ 金属度≥0.5・台車は艶無し', bm ? bm.join(' ') : '4点すべて');
   /* 車体:帯を守るための2条件。Phong であること・envMap を持たないこと。
      どちらか欠けると帯が動く。 */
   let bb = null;

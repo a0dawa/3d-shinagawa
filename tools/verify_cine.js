@@ -144,7 +144,7 @@ const TPROP = {};
     for (let s = X.DOM.x0 + 200; s < X.DOM.x1 && offGrid === null; s += 1300)
       for (const d of [60, 400, 1500]) {
         X.sunFollow(s, 0, d);
-        const t = X.sun.target.position, texel = 2 * Math.min(Math.max(d * 0.55, 180), 600) / X.SH_MAP;
+        const t = X.sun.target.position, texel = 2 * Math.min(Math.max(d * 0.55, 110), 600) / X.SH_MAP;   // 半径の下限 110m(2026-12 に 180 から)
         for (const [nm, b] of [['RT', rt], ['UP', up]]) {
           const g = dot(t, b) / texel;
           if (Math.abs(g - Math.round(g)) > 1e-6) { offGrid = nm + ' ' + g.toFixed(4); break; }

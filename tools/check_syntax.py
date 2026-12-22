@@ -2,9 +2,13 @@
 """HTML内の<script>を取り出して node --check で構文検査する。
    使い方: python3 tools/check_syntax.py [keikyu_shinagawa_3d.html]
 """
+import atexit
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HTML = sys.argv[1] if len(sys.argv) > 1 else 'keikyu_shinagawa_3d.html'
 src = open(HTML, encoding='utf-8').read()
@@ -14,9 +18,12 @@ scripts = re.findall(r'<script id="keio-main" type="text/x-keio">(.*?)</script>'
 if not scripts:
     print('NO_SCRIPT'); sys.exit(1)
 parts = re.split(r'^//@@PART\s+\d+.*$', scripts[0], flags=re.M)
+tmp = tempfile.mkdtemp(prefix='kcheck-')        # 2つの検証を同時に走らせてもぶつからないように(以前は /tmp/_check.js 固定)
+js = os.path.join(tmp, '_check.js')
+atexit.register(shutil.rmtree, tmp, True)
 for k, code in enumerate([scripts[0]] + (parts if len(parts) > 1 else [])):
-    open('/tmp/_check.js', 'w').write(code)
-    r = subprocess.run(['node', '--check', '/tmp/_check.js'], capture_output=True, text=True)
+    open(js, 'w', encoding='utf-8').write(code)
+    r = subprocess.run(['node', '--check', js], capture_output=True, text=True)
     if r.returncode != 0:
         print('SYNTAX_ERROR' + ('' if k == 0 else '(片 %d/%d)' % (k - 1, len(parts))))
         print(r.stderr)

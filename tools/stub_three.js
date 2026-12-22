@@ -43,7 +43,8 @@ class V3 {
 class V2 { constructor(x, y) { this.x = x || 0; this.y = y || 0; }
   set(x, y) { this.x = x; this.y = y; return this; } }
 class V4 { constructor(x, y, z, w) { this.x = x || 0; this.y = y || 0; this.z = z || 0; this.w = w || 0; }
-  set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; } }
+  set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+  applyMatrix4() { return this; } }   // V3 と同じく何もしない(後処理の太陽の写る位置。w=0 のままなので太陽は写らない)
 class Obj3D {
   constructor() {
     this.children = []; this.position = new V3(); this.rotation = new V3();
@@ -227,6 +228,8 @@ class M4 {
   }
   makeBasis() { return this; }
   identity() { return this; }
+  // 16 個の要素(行の順)で置く(ホームの時計の針)。平行移動も p に残す
+  set(...a) { if (a.length === 16) { this.e = a.slice(); this.p = { x: a[3], y: a[7], z: a[11] }; this.s = null; this.q = null; } return this; }
 }
 // InstancedMesh:setMatrixAt で渡された配置を配列 mats に保持する
 class Inst extends Mesh {
@@ -241,7 +244,7 @@ class Inst extends Mesh {
   setColorAt(i, c) { this.cols[i] = (c && c.getHex) ? c.getHex() : null; }
   setMatrixAt(i, m) {
     this.mats[i] = (m && m.p) ? { p: { x: m.p.x, y: m.p.y, z: m.p.z },
-                                  s: m.s ? { x: m.s.x, y: m.s.y, z: m.s.z } : null, q: m.q || null } : null;
+                                  s: m.s ? { x: m.s.x, y: m.s.y, z: m.s.z } : null, q: m.q || null, e: m.e ? m.e.slice() : null } : null;
   }
   getMatrixAt() {}
 }

@@ -299,6 +299,31 @@ const near = (L, s, w) => { let lo = 0, hi = L.length; while (lo < hi) { const m
     const b = X.BUFFERS.find((q) => q.id === t.id && Math.abs(q.end - e) < 1e-6);
     if ((!b || Math.abs(b.s - e) > 3 || b.s < t.x0 || b.s > t.x1) && !bad) bad = [t.id, 's=' + e.toFixed(1)];
   }
+  /* 車止めの形(2026-12 利用者指示「日本のにして」)。日本の第3種:走ってきた2本のレールを逆U字に曲げた形。出来た頂点で:
+     ・2本のレールの真上に頂部(レール面から 0.6〜1.0m)があり、0.35m より上の部分は線路方向に 0.3〜1.3m(板や箱ではない)
+     ・レールの間に横木・箱が無い(0.25〜0.6m の高さで、レールの内側 0.15m より内にあるのは標識の柱だけ)
+     ・固定のレールは立ち上がりまで切れ目なく続く(曲げたレールの下をくぐらない)
+     ・車止標識:線路の中心・一辺 0.3〜0.5m・レール面から 1.0〜1.8m */
+  { let b2 = null; const half = (REF.GAUGE + REF.HEAD) / 2;
+    for (const B of X.BUFFERS) {
+      const t = X.TRACKS.find((q) => q.id === B.id), f = B.end === t.x1 ? 1 : -1, c = X.frame(B.end - f * 1.2, t.zf(B.end)), V = [], E = [];
+      for (const m of meshes) { const a = m.geometry.attributes.position; if (!a || !a.array) continue; const P = a.array;
+        const put = (x, y, z, mid) => { const q = toSO(x, z); if (!q) return; const u = f * (q.s - B.end), h = y - X.railY(q.s) - X.RAIL_TOP; if (u < -3 || u > 0.05) return; (mid ? E : V).push([u, q.off - t.zf(q.s), h]); };
+        for (let i = 0; i < P.length; i += 3) { if (Math.abs(P[i] - c.x) > 4 || Math.abs(P[i + 2] - c.z) > 4) continue; put(P[i], P[i + 1], P[i + 2]); }
+        const I = m.geometry.index ? m.geometry.index.array : null, n = I ? I.length : P.length / 3;                    // 長い辺の途中も(横木の頂点は両端にしか無い)
+        for (let k = 0; k < n; k++) { const i = 3 * (I ? I[k] : k); if (Math.abs(P[i] - c.x) > 4 || Math.abs(P[i + 2] - c.z) > 4) continue;
+          const j = 3 * (I ? I[k % 3 === 2 ? k - 2 : k + 1] : (k % 3 === 2 ? k - 2 : k + 1)), L = Math.hypot(P[j] - P[i], P[j + 1] - P[i + 1], P[j + 2] - P[i + 2]);
+          if (L > 0.3 && L < 4) for (let g = 1; g < 8; g++) put(P[i] + (P[j] - P[i]) * g / 8, P[i + 1] + (P[j + 1] - P[i + 1]) * g / 8, P[i + 2] + (P[j + 2] - P[i + 2]) * g / 8, true); } }
+      const fail = (m) => { b2 = b2 || (B.id + ' s=' + B.end.toFixed(0) + ' ' + m); };
+      for (const r of [-1, 1]) {
+        const L = V.filter((v) => Math.abs(v[1] - r * half) < 0.08), top = Math.max(-9, ...L.map((v) => v[2])), U = L.filter((v) => v[2] > 0.35).map((v) => v[0]), w = Math.max(...U) - Math.min(...U);
+        if (!(top > 0.6 && top < 1.0)) fail('頂部 ' + top.toFixed(2) + 'm'); if (!(w > 0.3 && w < 1.3)) fail('立ち上がりの長さ ' + w.toFixed(2) + 'm');
+        const R = X.RAILS.filter((q) => q.id === t.id && q.r === r && q.kind === 'レール').map((q) => f > 0 ? q.s1 : -q.s0), e1 = f * Math.max(...R), st = Math.min(...L.filter((v) => v[2] > 0.02 && v[0] > -2.4 && v[0] < 0).map((v) => v[0]));
+        if (Math.abs(f * (e1 - B.end) - st) > 0.35) fail('固定のレールと曲げたレールの間 ' + (f * (e1 - B.end)).toFixed(2) + '/' + st.toFixed(2)); }
+      const mid = V.concat(E.filter((v) => v[0] > -2.2)).filter((v) => v[2] > 0.25 && v[2] < 0.6 && Math.abs(v[1]) < half - 0.15 && Math.abs(v[1]) > 0.06); if (mid.length) fail('レールの間に横木か箱(' + mid.length + '頂点)');
+      const S = V.filter((v) => v[2] > 1.0 && Math.abs(v[1]) < 0.4), y0 = Math.min(...S.map((v) => v[2])), y1 = Math.max(...S.map((v) => v[2])), w = 2 * Math.max(...S.map((v) => Math.abs(v[1])));
+      if (!S.length || y1 > 1.8 || w < 0.3 || w > 0.5 || y1 - y0 < 0.3) fail('車止標識 ' + [y0, y1, w].map((v) => v.toFixed(2)).join('/')); }
+    ok('車止めは日本の第3種', b2 === null && X.BUFFERS.length > 0, 'レールを逆U字に(頂部 0.6〜1.0m)・間に横木なし・車止標識', b2 || X.BUFFERS.length + 'か所'); }
   ok('行き止まりに車止め', bad === null, '全ての行き止まり', bad ? bad.join(' ') + ' に無い' : n + '箇所');
 }
 

@@ -19,8 +19,11 @@ const X = require('./stub_three')(path,
   'PSD:PSD,K8:K8,DECK_END:DECK_END,LODS:LODS,POLE_S:POLE_S,WIRE_CAT:WIRE_CAT,' +
   'GUIDES:GUIDES,depList:depList,pidsSetTime:pidsSetTime,' +
   'PEOPLE:(typeof PEOPLE!=="undefined"?PEOPLE:[]),scene:scene,STD:STD,POLES:(typeof POLES!=="undefined"?POLES:[]),' +
-  'TURNOUTS:TURNOUTS,BUFFERS:BUFFERS,prjXY:prjXY,INO:(typeof INO!=="undefined"?INO:null),INO_PLAT:(typeof INO_PLAT!=="undefined"?INO_PLAT:null),XR:(typeof XR!=="undefined"?XR:null),RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,VIA_COLS:VIA_COLS,lodStruct:lodStruct,camera:camera,' +
-  'trains:trains,stepWorld:stepWorld,FLOW:FLOW,stopPosOf:stopPosOf,CAR_HALF:CAR_HALF,placeTrain:placeTrain,trainPSD:trainPSD');
+  'TURNOUTS:TURNOUTS,BUFFERS:BUFFERS,prjXY:prjXY,RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,VIA_COLS:VIA_COLS,lodStruct:lodStruct,camera:camera,' +
+  'trains:trains,stepWorld:stepWorld,FLOW:FLOW,stopPosOf:stopPosOf,CAR_HALF:CAR_HALF,placeTrain:placeTrain,trainPSD:trainPSD,' +
+  'PSD_MARKS:(typeof PSD_MARKS!=="undefined"?PSD_MARKS:null),setPSD:setPSD,' +
+  'SIGN_NUMS:(typeof SIGN_NUMS!=="undefined"?SIGN_NUMS:null),CLOCKS:(typeof CLOCKS!=="undefined"?CLOCKS:null),' +
+  'CLOCK:(typeof CLOCK!=="undefined"?CLOCK:null),clockDraw:(typeof clockDraw!=="undefined"?clockDraw:null)');
 
 /* ---- 検証側が独立に持つ寸法 -------------------------------------------- */
 const REF = {
@@ -374,6 +377,20 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
   ok('駅名標の数', badN === null, '1ホーム' + REF.SIGN_PER_PLAT + '組以上', badN ? badN.join(' ') : n + '面');
   ok('駅名標の左右の駅名が見る向きと合う', badLR === null, '全て', badLR ? badLR.join(' ') : '全て');
   ok('看板の駅名がその駅', badSt === null, '全て', badSt ? badSt.join(' ') : '全て');
+  // 駅名標がホームの柱に貫かれない(2026-12。以前はホームの中ほどの1枚が樹状柱の真上に吊られ、柱が板の真ん中を通っていた)。
+  // 板は s の向きに幅 w・off の向きに厚さ 0.1m(両面と枠)。柱は登録簿 STRUCT の 'ホームの柱' の範囲で、板の高さまで届く物
+  let badCol = null, nS = 0;
+  for (const g of X.SIGNS) {
+    if (g.k >= 3 * X.STA.length || g.k % 3 === 2 || (g.face !== 1 && g.face !== -1)) continue;
+    nS++;
+    for (const e of X.STRUCT) {
+      if (e.tag !== 'ホームの柱' || e.y1 <= g.y0 || e.y0 >= g.y1) continue;
+      if (g.s + g.w / 2 > e.s0 && g.s - g.w / 2 < e.s1 && g.off + 0.05 > e.o0 && g.off - 0.05 < e.o1) {
+        if (!badCol) badCol = [X.STA[Math.floor(g.k / 3)].n, 's=' + g.s.toFixed(1), '柱 s=' + ((e.s0 + e.s1) / 2).toFixed(1)];
+      }
+    }
+  }
+  ok('駅名標が柱に貫かれない', badCol === null && nS > 0, '全て', badCol ? badCol.join(' ') : nS + '面');
 }
 
 /* ---- 4. 駅の要点(品川版の推定の形)が形になっている ----------------------------------- */
@@ -408,11 +425,13 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
      (分岐の先端は駅の中心から 226.5m だった→196.5m)。待避線はホームの端で曲がり、ホームの縁とホームドアの列は線路に沿う
    ・仙川の上りホーム(北の単式。3.4m)と井の頭線のホーム(3.4m)を5m 広く(8.4m)。高架の柱は井の頭線のホームと擁壁に立たない
    2026-10-13 利用者指示:2面4線の本線と待避線の間を 11m に(以前 9.6m。ホームは 6.5+1.4=7.9m)、分岐をさらに駅へ50m 寄せる(196.5→146.5m)。
-   芦花公園の相対式ホームを2m ずつ広く(4.5→6.5m) */
+   芦花公園の相対式ホームを2m ずつ広く(4.5→6.5m)。
+   2026-12 利用者指示「明大前と千歳烏山駅の本線と副本線の分岐地点を駅の中心から25m離して(緩やかに)」:この2駅は 146.5→171.5m(桜上水はそのまま) */
 {
   // 品川(島式2面4線。東京都の標準横断図:本線=外側・内側の2線は泉岳寺方で引上線になって車止めで終わる):
   // ホームの幅 7.9m(推定)・本線から内側の線への分岐は南(横浜方)だけで、先端は駅の中心から 203m(推定)の2組
-  const RW = { QUAD: ['品川'], QUAD_W: 7.9, TIP: 203, TIP_TOL: 3, TURN_N: 2, EDGE: [1.40, 1.60], PSD_IN: 0.12 };
+  const RW = { QUAD: ['品川'], QUAD_W: 7.9, TIP: 203, TIP_TOL: 3, TURN_N: 2, EDGE: [1.40, 1.60], PSD_IN: 0.12,
+    PSD_ANG: 0.5, PSD_END: 0.02 };     // 曲がる所の戸:向きの差[°]・両端の列からのずれ[m](2026-12)
   let bW = null;
   for (const n of RW.QUAD) {
     const st = X.STA.find((z) => z.n === n), L = X.PLATS.filter((q) => Math.abs((q.x0 + q.x1) / 2 - st.x) < 60);
@@ -423,7 +442,7 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
   for (const n of RW.QUAD) {
     const st = X.STA.find((z) => z.n === n);
     for (const T of X.TURNOUTS.filter((T) => /^本線/.test(T.A.id) && /副本線/.test(T.B.id) && Math.abs(T.s - st.x) < 400)) {
-      nT++; if (Math.abs(Math.abs(T.s - st.x) - RW.TIP) > RW.TIP_TOL && !bT) bT = n + ' ' + (T.s - st.x).toFixed(1) + 'm';
+      nT++; if (Math.abs(Math.abs(T.s - st.x) - RW.TIP[n]) > RW.TIP_TOL && !bT) bT = n + ' ' + (T.s - st.x).toFixed(1) + 'm';
     }
   }
   ok('内側の線の分岐の位置(南だけ)', bT === null && nT === RW.TURN_N, '駅の中心から ' + RW.TIP + '±' + RW.TIP_TOL + 'm(' + RW.TURN_N + '組)', bT || nT + '組');
@@ -448,7 +467,11 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
     }
   }
   ok('本線(外側)の側のホームの縁が線路に沿う', bE === null && nE > 0, '線路の中心から縁 ' + RW.EDGE.join('〜') + 'm', bE || nE + '区間');
-  let bD = null, nD = 0;
+  // ホームドアの戸(描いたインスタンス)も線路に沿う:面する線路から 縁の距離−0.12。
+  // 戸の中心だけでなく両端(中心±向き×幅/2)も測り、戸の向きを面する線路の向き(検証側で TRACKS の位置関数を2点で引いて求める)と比べる
+  // (2026-12 利用者指摘:列が曲がる所=待避線がホームの端で曲がる駅で、戸の向きが線路の中心線のままだった。中心だけ見ていたので素通りした)
+  let bD = null, nD = 0, bA = null, nA = 0, maxA = 0, maxE = 0, maxSl = 0;
+  const trackDir = (t, s) => { const a = X.frame(s - 0.25, t.zf(s - 0.25)), b = X.frame(s + 0.25, t.zf(s + 0.25)); return Math.atan2(b.z - a.z, b.x - a.x); };
   for (const r of X.PSD) {
     if (RW.QUAD.indexOf(r.st.n) < 0 || !r.inst || !r.inst.mats) continue;
     const t = X.TRACKS.filter((t) => r.st.x > t.x0 && r.st.x < t.x1).sort((a, b) => Math.abs(a.zf(r.st.x) - r.off) - Math.abs(b.zf(r.st.x) - r.off))[0];
@@ -456,9 +479,24 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
       const q = X.prjXY(M.p.x, M.p.z); if (q.s < t.x0 || q.s > t.x1) continue; nD++;
       const gap = Math.abs(t.zf(q.s) - q.off), want = (1.55 + RW.PSD_IN);
       if (Math.abs(gap - want) > 0.05 && !bD) bD = r.st.n + ' ' + r.off + ' s=' + (q.s - r.st.x).toFixed(0) + ' ' + gap.toFixed(2) + 'm';
+      if (!M.q || !M.s) { bA = bA || [r.st.n, '戸の向きが記録されない']; continue; }
+      const Q = M.q, dx = 1 - 2 * (Q.y * Q.y + Q.z * Q.z), dz = 2 * (Q.x * Q.z - Q.w * Q.y), dl = Math.hypot(dx, dz);   // 戸の幅の向き=回転した x 軸
+      const th = Math.atan2(dz / dl, dx / dl), want2 = trackDir(t, q.s), da = Math.abs(((th - want2) * 180 / Math.PI + 540) % 360 - 180);
+      const sl = Math.abs(t.zf(q.s + 0.25) - t.zf(q.s - 0.25)) / 0.5; maxSl = Math.max(maxSl, sl);
+      nA++; maxA = Math.max(maxA, da);
+      if (da > RW.PSD_ANG && !bA) bA = [r.st.n + ' ' + r.off + ' s=' + (q.s - r.st.x).toFixed(1), '戸の向き ' + da.toFixed(2) + '°(線路の傾き ' + (Math.atan(sl) * 180 / Math.PI).toFixed(1) + '°)'];
+      for (const e of [-1, 1]) {                                  // 両端も列の上(面する線路から同じ距離)
+        const h = e * M.s.x / 2, E = X.prjXY(M.p.x + dx / dl * h, M.p.z + dz / dl * h);
+        if (E.s < t.x0 || E.s > t.x1) continue;
+        const ge = Math.abs(Math.abs(t.zf(E.s) - E.off) - want); maxE = Math.max(maxE, ge);
+        if (ge > RW.PSD_END && !bA) bA = [r.st.n + ' ' + r.off + ' s=' + (E.s - r.st.x).toFixed(1), '戸の端が列から ' + ge.toFixed(3) + 'm'];
+      }
     }
   }
   ok('ホームドアの戸が線路に沿う', bD === null && nD > 0, '面する線路から ' + (1.55 + RW.PSD_IN).toFixed(2) + '±0.05m', bD || nD + '枚');
+  // 品川版:2面4線は品川だけで、内側の線の分岐はホームの外=列が曲がる所が無い。京王の「傾きが 0.1 を超える所を見たこと」の条件は外す(向きと両端の許容は同じ)
+  ok('曲がる所のホームドアの戸の向きと両端', bA === null && nA > 0, '戸の向き=面する線路の向き±' + RW.PSD_ANG + '°・両端も列の上±' + RW.PSD_END + 'm(線路の傾き最大 ' + (Math.atan(maxSl) * 180 / Math.PI).toFixed(1) + '°)',
+    bA ? bA.join(' ') : nA + '枚・向きの差 最大 ' + maxA.toFixed(2) + '°・両端 最大 ' + maxE.toFixed(3) + 'm');
 }
 /* ---- 出力 ---- */
 const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
@@ -661,6 +699,145 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
     '向き替え ' + turn + '・その場 ' + inplace + '人(' + nW.size + '人中)');
   ok('乗り降り:行き詰まらない', stuck === 0 && nP < RW.PASS * nW.size && nK < RW.SKIP * nW.size, RW.STUCK + '秒近づかない 0・すり抜け<' + (RW.PASS * 100) + '%・点の飛ばし<' + (RW.SKIP * 100) + '%',
     '行き詰まり ' + stuck + (stEx ? '(' + stEx + ')' : '') + '・すり抜け ' + nP + '・飛ばし ' + nK + '/' + nW.size + '人');
+}
+/* ---- ホームドアの号車の板と床の案内(2026-12。京王の新型ホームドアの写真から。tokyo-subway-simulator〔MIT〕の床の案内を参考)----
+   板:開口ごとに次の戸袋の上(開口と次の開口の間に収まる)。床の線:扉の中心の両脇の2本。ホームの上(縁から 0.3m 内)・ホームドアの線から
+   0.45m 以上内・階段とエレベーターの井戸(+0.25m)に掛からない。数:板=停まる列の開口の数、床=その 6割以上(狭い所・井戸の前は描かない) */
+{
+  const MK = { WELL: 0.25, EDGE: 0.3, LINE: 0.45, FRAC: 0.6 };
+  const M = X.PSD_MARKS || [], pl = M.filter((m) => m.kind === '板'), fl = M.filter((m) => m.kind === '床');
+  let nOpen = 0; for (const r of X.PSD) if (!r.noStop) nOpen += r.open.length;
+  let bad = null;
+  for (const m of pl) if (m.s - m.w / 2 < m.lo - 0.01 || m.s + m.w / 2 > m.hi + 0.01) bad = bad || [m.st + ' 板 s=' + m.s.toFixed(1), '戸袋の外'];
+  // 床の線は線ごとの両端の (s,off)(列が曲がる所では列に直角=斜め)。両端ともホームの上・列から 0.45m 以上・井戸に掛からない
+  for (const m of fl) {
+    const st = X.STA.find((q) => q.n === m.st);
+    if (!m.lines || m.lines.length !== 2) { bad = bad || [m.st + ' 床 s=' + m.s.toFixed(1), '線の登録なし']; continue; }
+    for (const L of m.lines) {
+      if (Math.abs(L.oa - L.ra) < MK.LINE - 1e-6) bad = bad || [m.st + ' 床 s=' + L.sa.toFixed(1), '線から' + Math.abs(L.oa - L.ra).toFixed(2)];
+      for (const [s, o] of [[L.sa, L.oa], [L.sb, L.ob]]) {
+        const on = X.PLATS.some((q) => s >= q.x0 && s <= q.x1 && o > q.edge(s, -1) + MK.EDGE && o < q.edge(s, 1) - MK.EDGE);
+        if (!on) bad = bad || [m.st + ' 床 s=' + s.toFixed(1), 'ホームの外'];
+      }
+      for (const w of X.STAIRS) {
+        if (w.st !== st) continue;
+        const lo = Math.min(w.o0, w.o1) - MK.WELL, hi = Math.max(w.o0, w.o1) + MK.WELL;
+        if (Math.max(L.sa, L.sb) > w.s0 - MK.WELL && Math.min(L.sa, L.sb) < w.s1 + MK.WELL && Math.max(L.oa, L.ob) > lo && Math.min(L.oa, L.ob) < hi) bad = bad || [m.st + ' 床 s=' + L.sa.toFixed(1), w.kind + 'に掛かる'];
+      }
+    }
+  }
+  ok('ホームドアの号車の板と床の案内', X.PSD_MARKS !== null && !bad && pl.length === nOpen && fl.length >= MK.FRAC * nOpen,
+    '板=開口の数・戸袋の上/床≥' + (MK.FRAC * 100) + '%・ホームの上・井戸に掛からない', bad ? bad.join(' ') : '板 ' + pl.length + '/' + nOpen + '・床 ' + fl.length);
+}
+/* ---- ホームドアの開口の幅(2026-12 利用者指示「ホームドアの開口部は、もっと広いはず。検索した写真から寸法を測り、適用して」)----
+   基準は reference/psd/README.md:京王電鉄の発表(2023-10-20)の笹塚4番線の新型ホームドアの写真で、戸袋の前面の角を扉の間隔 4.7m の繰り返しに
+   1次元の射影で当てて測った戸袋と戸袋の間 2.5〜2.9m(モデルの値は読まない)。描いた戸袋(登録簿 STRUCT の 'ホームドア')の開口の両脇の端の間を測り、
+   閉じた戸(インスタンス)が開口を埋めること(外の端=戸袋の端・内の端=開口の中心)、開いた戸が開口の外へ退いて隣の開口までの戸袋の中に収まることを見る */
+{
+  const PW = [2.5, 2.9], TOL = 0.05;    // TOL:戸の端は描いた位置を prjXY で s へ戻す(線形の曲がる所で中心から 11m の列は 0.03m ほどずれる)
+  const boxes = X.STRUCT.filter((b) => b.tag === 'ホームドア');
+  let bad = null, n = 0, wmin = 9, wmax = 0;
+  const leafEnds = (M) => {                       // 戸の両端の s(中心±向き×幅/2)
+    const Q = M.q, dx = 1 - 2 * (Q.y * Q.y + Q.z * Q.z), dz = 2 * (Q.x * Q.z - Q.w * Q.y), dl = Math.hypot(dx, dz), h = M.s.x / 2;
+    // 品川版:曲線(北品川)では prjXY の s が最大 0.05m ずれるので、frame() の位置との差で s を詰め直す(許容 TOL は変えない)
+    const S = (x, z) => { const q = X.prjXY(x, z); let s = q.s;
+      for (let i = 0; i < 3; i++) { const f = X.frame(s, q.off), g = X.frame(s + 0.1, q.off), ux = (g.x - f.x) / 0.1, uz = (g.z - f.z) / 0.1; s += ((x - f.x) * ux + (z - f.z) * uz) / (ux * ux + uz * uz); }
+      return s; };
+    const a = S(M.p.x - dx / dl * h, M.p.z - dz / dl * h), b = S(M.p.x + dx / dl * h, M.p.z + dz / dl * h);
+    return [Math.min(a, b), Math.max(a, b)];
+  };
+  for (const r of X.PSD) {
+    if (!r.inst || !r.inst.mats) { bad = bad || [r.st.n, '戸のインスタンスが記録されない']; continue; }
+    const mine = boxes.filter((b) => { const s = (b.s0 + b.s1) / 2, o = r.off + (r.sh ? r.sh(s) : 0); return o > b.o0 - 0.05 && o < b.o1 + 0.05 && s > r.open[0] - 8 && s < r.open[r.open.length - 1] + 8; });
+    const r0 = r.r;
+    const E = [];
+    for (const st of [0, 1]) { X.setPSD(r, st); E.push(r.inst.mats.slice(0, r.open.length * 2).map(leafEnds)); }
+    X.setPSD(r, r0 < 0 ? 0 : r0);
+    // 開口ごとの両脇の戸袋の端 LO[k]・HI[k](開口の中心より手前で終わる戸袋の最も先の端・先で始まる戸袋の最も手前の端)
+    const LO = r.open.map((c) => mine.reduce((m, b) => (b.s1 <= c + 0.01 ? Math.max(m, b.s1) : m), -1e9));
+    const HI = r.open.map((c) => mine.reduce((m, b) => (b.s0 >= c - 0.01 ? Math.min(m, b.s0) : m), 1e9));
+    r.open.forEach((c, k) => {
+      const lo = LO[k], hi = HI[k], w = hi - lo; n++; wmin = Math.min(wmin, w); wmax = Math.max(wmax, w);
+      const at = r.st.n + ' ' + r.off.toFixed(2) + ' s=' + (c - r.st.x).toFixed(1);
+      if ((w < PW[0] || w > PW[1]) && !bad) { bad = [at, '開口 ' + w.toFixed(2) + 'm']; return; }
+      for (const [j, sg] of [[0, -1], [1, 1]]) {
+        const [a0, a1] = E[0][2 * k + j], [b0, b1] = E[1][2 * k + j];
+        // 閉:内の端=開口の中心・外の端=戸袋の端
+        const inner = sg < 0 ? a1 : a0, outer = sg < 0 ? a0 : a1;
+        if ((Math.abs(inner - c) > TOL || Math.abs(outer - (sg < 0 ? lo : hi)) > TOL) && !bad)
+          bad = [at, '閉じた戸 ' + a0.toFixed(2) + '〜' + a1.toFixed(2) + '(開口 ' + lo.toFixed(2) + '〜' + hi.toFixed(2) + ')'];
+        // 開:開口の外で、隣の開口までの戸袋の中(端の開口の外側は列の端まで)
+        const inOk = sg < 0 ? (b1 <= lo + TOL && b0 >= (k > 0 ? HI[k - 1] : -1e9) - TOL) : (b0 >= hi - TOL && b1 <= (k + 1 < r.open.length ? LO[k + 1] : 1e9) + TOL);
+        if (!inOk && !bad) bad = [at, '開いた戸 ' + b0.toFixed(2) + '〜' + b1.toFixed(2) + '(開口 ' + lo.toFixed(2) + '〜' + hi.toFixed(2) + ')'];
+      }
+    });
+  }
+  ok('ホームドアの開口の幅(写真の実測)', bad === null && n > 0, '戸袋の間 ' + PW.join('〜') + 'm・閉じた戸が開口を埋め・開いた戸は戸袋の中', bad ? bad.join(' ') : n + 'か所・' + wmin.toFixed(2) + '〜' + wmax.toFixed(2) + 'm');
+}
+/* ---- 品川版:ホームドアの戸の開口と駅名標がホームの範囲の中(2026-12。短いホームで外へ出ていた) ---- */
+{
+  let bad = null, n = 0;
+  const on = (s, o) => X.PLATS.some((q) => s >= q.x0 && s <= q.x1 && o > q.edge(s, -1) - 0.3 && o < q.edge(s, 1) + 0.3);
+  for (const r of X.PSD) for (const c of r.open) for (const e of [-1.3, 1.3]) { n++; if (!on(c + e, r.off + (r.sh ? r.sh(c + e) : 0)) && !bad) bad = [r.st.n, '戸 s=' + (c - r.st.x).toFixed(1)]; }
+  for (const g of X.SIGNS) if (g.k < 3 * X.STA.length && g.k % 3 !== 2) { n++; if (!on(g.s, g.off) && !bad) bad = ['駅名標 s=' + g.s.toFixed(1)]; }
+  ok('戸と駅名標がホームの上', bad === null && n > 0, '全て', bad ? bad.join(' ') : n + 'か所');
+}
+/* ---- 駅ナンバリングとホームの時計(2026-12 利用者指示) ----
+   番号は検証側の表(京王線の記号 KO。公表の番号)。時計は1ホームに1か所以上・ホームの上・下端がホーム面+2.2m 以上・階段と EV の上でない・
+   駅名標と柱に当たらない・文字盤は線路の向き。針は世界時間を進めて、検証側の時刻(昼=12:00 から)と角度を比べる */
+{
+  const KO = { '品川': 'KK01', '北品川': 'KK02', '新馬場': 'KK03' };   // 品川版:京急の駅番号
+  const N = X.SIGN_NUMS || [];
+  let badN = X.SIGN_NUMS ? null : ['登録簿なし'];
+  X.STA.forEach((st, i) => { for (const v of [0, 1]) { const e = N.find((q) => q.i === i && q.v === v);
+    if ((!e || e.code !== KO[st.n]) && !badN) badN = [st.n + '(' + v + ')', e ? e.code : 'なし', '≠' + KO[st.n]]; } });
+  ok('駅名標の駅ナンバリング', badN === null && N.length === 2 * X.STA.length, 'KK01〜KK03・両種の駅名標', badN ? badN.join(' ') : N.length + '枚');
+
+  const CK = { PLAT_H: 1.10, HEAD: 2.2, EDGE: 0.3, WELL: 1.0, SIGN: 3.0, COL: 0.05, ALIGN: 0.99, NEAR: 30, BASE: 12 * 3600, STEP: 0.5, NSTEP: 151, TOL: 0.2 };
+  const C = X.CLOCKS || [];
+  let badC = X.CLOCKS ? null : ['登録簿なし'], nPl = 0;
+  const platOf = (s, o) => X.PLATS.find((q) => s >= q.x0 && s <= q.x1 && o > q.edge(s, -1) + CK.EDGE && o < q.edge(s, 1) - CK.EDGE);
+  for (const q of X.PLATS) { const n = C.filter((k) => platOf(k.s, k.off) === q).length; if (n >= 1) nPl++; else if (!badC) badC = ['時計の無いホーム s=' + q.x0.toFixed(0) + '〜' + q.x1.toFixed(0)]; }
+  for (const k of C) {
+    const q = platOf(k.s, k.off), at = k.st + ' s=' + k.s.toFixed(1);
+    if (!q) { badC = badC || [at, 'ホームの外']; continue; }
+    if (k.yb < q.y + CK.PLAT_H + CK.HEAD) badC = badC || [at, '下端 ' + (k.yb - q.y - CK.PLAT_H).toFixed(2) + 'm'];
+    for (const w of X.STAIRS) if (w.st.n === k.st && k.s > w.s0 - CK.WELL && k.s < w.s1 + CK.WELL && k.off > Math.min(w.o0, w.o1) - 0.5 && k.off < Math.max(w.o0, w.o1) + 0.5) badC = badC || [at, w.kind + 'の上'];
+    for (const g of X.SIGNS) if (g.k < 3 * X.STA.length && g.k % 3 !== 2 && X.STA[Math.floor(g.k / 3)].n === k.st && Math.abs(g.off - k.off) < 1.5 && Math.abs(g.s - k.s) < CK.SIGN) badC = badC || [at, '駅名標に近い'];
+    for (const e of X.STRUCT) if (e.tag === 'ホームの柱' && e.y1 > k.yb && k.s + 0.06 > e.s0 - CK.COL && k.s - 0.06 < e.s1 + CK.COL && k.off + k.r > e.o0 - CK.COL && k.off - k.r < e.o1 + CK.COL) badC = badC || [at, '柱に当たる'];
+    const a = X.frame(k.s - 1, k.off), b = X.frame(k.s + 1, k.off), L = Math.hypot(b.x - a.x, b.z - a.z), t = [(b.x - a.x) / L, (b.z - a.z) / L];
+    if (k.faces.length !== 2 || k.faces.some((F) => Math.abs(F.N[0] * t[0] + F.N[2] * t[1]) < CK.ALIGN) || k.faces[0].N[0] * k.faces[1].N[0] + k.faces[0].N[2] * k.faces[1].N[2] > -0.99) badC = badC || [at, '文字盤の向き'];
+  }
+  ok('ホームの時計(数・置き場所)', badC === null && C.length >= X.PLATS.length, '1ホーム1か所以上・ホームの上・下端+' + CK.HEAD + 'm・階段/EV/駅名標/柱を避ける・線路の向き',
+    badC ? badC.join(' ') : C.length + 'か所・' + nPl + '/' + X.PLATS.length + 'ホーム');
+
+  // 針:昼(12:00)から 75.5 秒進めて、近くの時計の両面の針の角度を検証側の時刻と比べる
+  let badH = (X.CLOCK && X.clockDraw && C.length) ? null : ['針の仕組みなし'], nH = 0;
+  if (!badH) {
+    X.pidsSetTime('noon');
+    for (let i = 0; i < CK.NSTEP; i++) X.stepWorld(CK.STEP);
+    const T = CK.BASE + CK.NSTEP * CK.STEP, sec = T % 43200;
+    const want = [sec / 43200 * 360, (sec % 3600) / 3600 * 360, Math.floor(sec % 60) / 60 * 360];
+    const k = C[Math.floor(C.length / 2)], F0 = k.faces[0];
+    X.camera.position.set(F0.c[0] + F0.N[0] * 3, k.y - 0.8, F0.c[2] + F0.N[2] * 3);
+    X.clockDraw();
+    const im = X.CLOCK.im, near = C.filter((q) => Math.hypot(q.faces[0].c[0] - X.camera.position.x, q.y - X.camera.position.y, q.faces[0].c[2] - X.camera.position.z) < 120).length;
+    if (!im || im.count < 6 || im.count % 6 !== 0 || im.count < 6 * near) badH = ['書いた針 ' + (im ? im.count : 0) + '本(近くの時計 ' + near + ')'];
+    for (let j = 0; im && !badH && j < im.count; j++) {
+      const m = im.mats[j]; if (!m || !m.e) { badH = ['針 ' + j + ' の行列なし']; break; }
+      const e = m.e, d = [e[1], e[5], e[9]], dl = Math.hypot(d[0], d[1], d[2]), Nn = [e[2], e[6], e[10]];
+      const R = [Nn[2], 0, -Nn[0]], th = (Math.atan2((d[0] * R[0] + d[2] * R[2]) / dl, d[1] / dl) * 180 / Math.PI + 360) % 360;
+      const h = j % 3, diff = Math.abs(((th - want[h]) + 540) % 360 - 180);
+      // その針の文字盤(近い時計の面):中心から N の向きへ 2〜12mm・長さは文字盤の半径の内
+      const F = C.flatMap((q) => q.faces.map((f) => ({ f: f, r: q.r }))).find((o) => Math.hypot(o.f.c[0] - e[3], o.f.c[1] - e[7], o.f.c[2] - e[11]) < 0.05);
+      const off = F ? (e[3] - F.f.c[0]) * F.f.N[0] + (e[7] - F.f.c[1]) * F.f.N[1] + (e[11] - F.f.c[2]) * F.f.N[2] : -1;
+      if (diff > CK.TOL) badH = ['針 ' + j + '(' + ['時', '分', '秒'][h] + ')' + th.toFixed(2) + '°≠' + want[h].toFixed(2) + '°'];
+      else if (!F || off < 0.002 || off > 0.012 || dl > F.r * 0.95 || Nn[0] * F.f.N[0] + Nn[2] * F.f.N[2] < 0.999) badH = ['針 ' + j + ' が文字盤の前にない'];
+      nH++;
+    }
+    if (!badH) { X.camera.position.set(k.faces[0].c[0], k.y + 1500, k.faces[0].c[2]); X.clockDraw(); if (im.count !== 0) badH = ['遠くでも ' + im.count + '本']; }
+  }
+  ok('時計の針が時刻どおり', badH === null, '12:01:15(昼+75.5秒)・両面・文字盤の前・遠くは描かない', badH ? badH.join(' ') : nH + '本');
 }
 console.log('=== 駅の構造の検証 ===');
 console.log('');
