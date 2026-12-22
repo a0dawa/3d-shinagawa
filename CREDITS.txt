@@ -58,3 +58,25 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
 
 東京都建設局の資料(事業区間 約1.7km、3踏切の除却、北品川駅付近の高架化、品川駅の地平化と2面4線化、品川〜北品川間は
 現況の東側に敷設する別線工法、八ツ山跨線線路橋の架け替え)。それ以外の寸法・配線・縦断・車両の細部はすべて推定。
+
+--- 京王版から取り込んだ部分で、作り方を参考にしたもの(2026-12-22) ---
+2b. tokyo-subway-simulator …… 作り方の一部を参考にした(2026-12 利用者指示「3Dモデリングの向上」。コードは写していない。
+   考え方を京王のエンジンの形で書き直した)
+   https://github.com/oneplus7profan-jpg/tokyo-subway-simulator
+   Copyright (c) 2026 oneplus7profan-jpg and contributors
+   ライセンス:MIT License(上のリポジトリの LICENSE)。参考にしたのはプログラム(MIT)の部分だけで、そのリポジトリの画像・音・
+         東京メトロのデータ・ODbL のデータ(ASSETS.md で別の扱い)は使っていない。
+   参考にした所:コンクリートの細かいむら(materials.ts)・接地の陰をならすときに奥行きの違う画素を混ぜない(post.ts)・
+         車両の下の影の板と夜の前照灯(world.ts)・距離標(way.ts)・ホームの床の案内と駅のサイン(station.ts・signs.ts)。
+         keikyu_shinagawa_3d.html の該当の箇所の注釈に「tokyo-subway-simulator〔MIT〕…を参考」と書いた。
+
+2c. tokyo-platform …… 作り方の一部を参考にした(2026-12 利用者指示「床・ナンバリングと時計・レンズと太陽」。コードは写していない。
+   考え方を京王のエンジンの形で書き直した)
+   https://github.com/norio/tokyo-platform
+   Copyright (c) 2026 norio
+   ライセンス:MIT License(上のリポジトリの LICENSE)。参考にしたのはプログラム(MIT)の部分だけで、そのリポジトリの画像・音・
+         模型などの素材(CC0 のものを含む。そのリポジトリの CREDITS.md の扱い)は使っていない。
+   参考にした所:ホームの床の目地を画素の幅で平均してちらつかせない塗り(deck.ts・materials.ts)・駅名標の駅番号とホームの吊り時計
+         (stationSigns.ts)・レンズの癖(周辺減光・色収差・粒状)と、太陽のまぶしさを奥行きで遮る考え(optics.ts・daylight.ts)。
+         駅ナンバリングの記号と番号(KK01〜KK03)は京急の駅番号。記号の意匠(角丸の四角・枠の色)は推定。
+         keikyu_shinagawa_3d.html の該当の箇所の注釈に「tokyo-platform〔MIT〕…を参考」と書いた。

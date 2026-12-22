@@ -2,8 +2,8 @@
   "_doc": "3d-keio(上流)のどこまでをこのリポジトリへ取り込んだかの記録。取り込んだら audited と keio_commit を更新する。overrides は自動検出(tools/upstream_status.py の status)より優先:status は adopted/partial/todo/n/a と note。京王でできた機能の目録は 3d-keio の reference/porting/features.json",
   "upstream": "a0dawa/3d-keio",
   "upstream_branch": "claude/blender-files-push-65wzu0",
-  "audited": "2026-11-21",
-  "keio_commit": "588fa98",
+  "audited": "2026-12-22",
+  "keio_commit": "b669380",
   "overrides": {
     "facade": {
       "status": "partial",
@@ -27,7 +27,7 @@
     },
     "xrail-cars-photo": {
       "status": "n/a",
-      "note": "品川版に交差鉄道の車両は無い(JR は線路のみ)"
+      "note": "京王の井の頭線・世田谷線の車両は無い。品川版は JR 5系統の列車を独自に作った(9b章 JRT。写真からではなく簡略な形=推定)"
     },
     "verify-seed": {
       "status": "adopted",
@@ -36,6 +36,26 @@
     "terrain-dem-check": {
       "status": "adopted",
       "note": "2026-11-21 tools/terrain_points.js・terrain_vs_gsi.py(verify_all の [地形])。モデルの標高 ⇄ 国土地理院 DEM5A。地形の区間(線路から 61〜480m)で 基準面のずれ 0.00m・RMSE 0.77m・95%点 1.69m"
+    },
+    "xrail-station-wire": {
+      "status": "adopted",
+      "note": "2026-12-22 考え方だけ取り込み。砂利の質感・ホーム・架線を JR 等の線路用に作り直した(8a章。検証 tools/verify_jr.js=⑮。故障注入 15種で NG を確認)"
+    },
+    "psd-opening-photo": {
+      "status": "adopted",
+      "note": "2026-12-22 取り込み。開口 2.70m は京王の写真の実測のまま。京急の駅のホームドアの実測は未入手(推定)"
+    },
+    "pole-grid-spacing": {
+      "status": "adopted",
+      "note": "2026-12-22 取り込み。京王の verify_line の柱間隔の検査は未移植"
+    },
+    "post-ao-bilateral-dither": {
+      "status": "adopted",
+      "note": "2026-12-22 取り込み(12b章。⑩ が見る)"
+    },
+    "terrain-local-refine": {
+      "status": "adopted",
+      "note": "2026-12-22 川の凹みの分割に加え、JR 等の線路と粗い網が 0.2m を超えて食い違うセルを分割(TER.stat.jr)"
     }
   }
 }
