@@ -3,7 +3,7 @@
 //   使い方: node tools/verify_jr.js [keikyu_shinagawa_3d.html]
 const fs = require('fs'), pth = require('path');
 const path = process.argv[2] || 'keikyu_shinagawa_3d.html';
-const X = require('./stub_three')(path, 'JRL:JRL,JRS:JRS,JRT:JRT,BRG:BRG,BRG_K:BRG_K,surfH:surfH,terH:terH,prjXY:prjXY,railY:railY,deckHalf:deckHalf,DOM:DOM,TER:TER,jrAt:jrAt,stepXRail:stepXRail,camera:camera,SIDEWALKS:(typeof SIDEWALKS!=="undefined"?SIDEWALKS:[])');
+const X = require('./stub_three')(path, 'JRP:JRP,JRL:JRL,JRS:JRS,JRT:JRT,BRG:BRG,BRG_K:BRG_K,surfH:surfH,terH:terH,prjXY:prjXY,railY:railY,deckHalf:deckHalf,DOM:DOM,TER:TER,jrAt:jrAt,stepXRail:stepXRail,camera:camera,SIDEWALKS:(typeof SIDEWALKS!=="undefined"?SIDEWALKS:[])');
 const REF = {
   KM: [45, 50],          // 線路の延長[km](国土地理院の断片の合計 約47.6km)
   PLAN: 0.5,             // 平面のずれの 99% 点[m]:元の折れ線は曲線を点でつないだ形で、点の間が 40〜60m の所は弧から 0.5m ほど内を通る(半径 400m・弦 40m の矢高=0.5m)。丸めた線はその分だけ外を通る
@@ -17,6 +17,11 @@ const REF = {
   POLE: 1.9,             // 線路の中心から架線柱の中心まで[m]
   CARS: { 山手: 11, 京浜: 10, 東海: 15, 横須: 15, 新幹: 16 },   // 公表の両数(東海道・横須賀は最長の 15両)
   STOP_Z: [-1750, -1100], // 停車した編成が収まる範囲(品川駅のホームの z)
+  TURN_N: 100,           // 分岐器の数(国土地理院の線の分かれ目 約120か所)
+  FROG: 0.12,            // クロッシングが2本のレールの交わる所から離れてよい距離[m](線は 2.5m ごとの点を結ぶので、その分の誤差を含む)
+  GUARD: [0.04, 0.09],   // ガードレールとレールの頭の間(車輪のフランジの通り道)[m]
+  MACHINE: 1.5,          // 転てつ機と、いちばん近い線路の中心[m]
+  PEOPLE: { N: 400, EDGE: 1.0, GAP: 0.55 },   // ホームの人:人数・縁からの距離(狭いホームは幅の 0.3 倍まで)・人どうし
   VMAX: 130 / 3.6,
 };
 let ng = 0;
@@ -60,6 +65,23 @@ const pct = (a, p) => { const b = a.slice().sort((x, y) => x - y); return b[Math
   ok('ホームの縁と線路の中心', lo >= REF.EDGE[0] && hi <= REF.EDGE[1], REF.EDGE.join('〜') + 'm', lo.toFixed(2) + '〜' + hi.toFixed(2) + 'm');
 }
 { let m = 99; for (const p of JRS.poles) { const h = X.jrAt(p[0], p[1], 9, true); if (h) m = Math.min(m, h.d); } ok('架線柱が線路に掛からない', m >= REF.POLE && JRS.poles.length > 200, '≥' + REF.POLE + 'm', m.toFixed(2) + 'm・' + JRS.poles.length + '本'); }
+{ // 分岐器:クロッシング・ガードレール・転てつ機の位置を、線路(JRL)から測り直す
+  const T = JRS.turnouts, dst = (L, x, z) => { let m = 1e9; for (let i = 1; i < L.n; i++) { const ax = L.x[i - 1], az = L.z[i - 1], dx = L.x[i] - ax, dz = L.z[i] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); m = Math.min(m, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return m; };
+  const by = new Map(JRL.map((l) => [l.id, l])); let fr = 0, g0 = 9, g1 = 0, mc = 9;
+  for (const t of T) { const g = ((t.k === 2 && by.get(t.M).k === 2 ? 1.435 : 1.067) + 0.065) / 2, A = by.get(t.L), B = by.get(t.M);
+    fr = Math.max(fr, Math.abs(dst(A, t.frog[0], t.frog[1]) - g), Math.abs(dst(B, t.frog[0], t.frog[1]) - g));
+    for (const [L, G2] of [[B, t.gd], [A, t.g2]]) for (const q of [G2[1], G2[2]]) { const v = g - 0.034 - dst(L, q[0], q[1]) - 0.026; g0 = Math.min(g0, v); g1 = Math.max(g1, v); }
+    if (t.mc) for (const L of JRL) mc = Math.min(mc, dst(L, t.mc[0], t.mc[1])); }
+  ok('分岐器の数', T.length >= REF.TURN_N, '≥' + REF.TURN_N, T.length + 'か所'); ok('クロッシング ⇄ レールの交点', fr <= REF.FROG, '≤' + REF.FROG + 'm', fr.toFixed(3) + 'm');
+  ok('ガードレールとレールの間', g0 >= REF.GUARD[0] && g1 <= REF.GUARD[1], REF.GUARD.join('〜') + 'm', g0.toFixed(3) + '〜' + g1.toFixed(3) + 'm'); ok('転てつ機が線路に掛からない', mc >= REF.MACHINE, '≥' + REF.MACHINE + 'm', mc.toFixed(2) + 'm');
+}
+{ // ホームの人
+  const L = X.JRP.L; let e = 9, g = 9, h = 0, line = 9; for (const m of L) { e = Math.min(e, Math.min(m.v, m.w - m.v) / Math.min(1, m.w * 0.30 / REF.PEOPLE.EDGE) ); const q = X.jrAt(m.x, m.z, 4, true); if (q) line = Math.min(line, q.d); }
+  const S = L.slice().sort((a, b) => a.x - b.x); for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length && S[j].x - S[i].x < 1; j++) if (Math.abs(S[j].y - S[i].y) < 2) g = Math.min(g, Math.hypot(S[i].x - S[j].x, S[i].z - S[j].z));
+  for (const m of L) { const p = JRS.plats.reduce((a, b) => { const f = (p) => Math.min(...p.c.map((c) => Math.hypot((c.A[0] + c.B[0]) / 2 - m.x, (c.A[1] + c.B[1]) / 2 - m.z))); return f(a) <= f(b) ? a : b; }), i = p.c.map((c, k) => [Math.hypot((c.A[0] + c.B[0]) / 2 - m.x, (c.A[1] + c.B[1]) / 2 - m.z), k]).sort((a, b) => a[0] - b[0])[0][1]; h = Math.max(h, Math.abs(m.y - (p.c[i].y + 0.46 + 1.0))); }
+  ok('ホームの人の数・縁からの距離', L.length >= REF.PEOPLE.N && e >= REF.PEOPLE.EDGE && line >= 2.4, '≥' + REF.PEOPLE.N + '人・縁 ≥' + REF.PEOPLE.EDGE + 'm・線路 ≥2.4m', L.length + '人・' + e.toFixed(2) + 'm・' + line.toFixed(2) + 'm');
+  ok('ホームの人の高さ・人どうし', h <= 0.3 && g >= REF.PEOPLE.GAP, '±0.3m・≥' + REF.PEOPLE.GAP + 'm', h.toFixed(2) + 'm・' + g.toFixed(2) + 'm');
+}
 { // 列車:時刻を 0.5 秒ずつ 6 分進めて、描いた車両の位置(インスタンスの行列でなく JRT.pos と at)を調べる
   let bad = null; const R = JRT.runs; const names = {};
   for (const r of R) { names[r.key] = (names[r.key] || 0) + 1; if (r.D.n !== REF.CARS[r.key]) bad = bad || r.key + ' ' + r.D.n + '両'; }
@@ -79,5 +101,8 @@ const pct = (a, p) => { const b = a.slice().sort((x, y) => x - y); return b[Math
   let lh = null; for (const k of Object.keys(REF.CARS)) { const a = R.find((r) => r.key === k && r.up), b = R.find((r) => r.key === k && !r.up), pa = a.Q[a.ic]; JRT.pos(a, a.up ? a.s[a.ic] : a.L - a.s[a.ic], o); const xa = o[0]; let best = 1e9, xb = 0; for (const q of b.Q) if (Math.abs(q[1] - pa[1]) < best) { best = Math.abs(q[1] - pa[1]); xb = q[0]; } if (!(xa < xb - 2)) lh = lh || k + ' 北行き ' + xa.toFixed(1) + ' 南行き ' + xb.toFixed(1); }
   ok('左側通行(北行きが西)', !lh, '全系統', lh || '全て');
   X.camera.position.set(-230, 30, -1300); let n = 0; for (let i = 0; i < 600; i++) { X.stepXRail(0.5); n = Math.max(n, JRT.live); } ok('近くの車両を描く', n > 20, '>20両', '最大 ' + n + '両');
+  // 前照灯と尾灯:先頭車の印(aTl)は、1編成につき 0(先頭)と 1(最後尾)が1つずつ=同じ数
+  let a0 = 0, a1 = 0, wr = 0; for (let i = 0; i < 40; i++) { X.stepXRail(5); for (const k in JRT.S) { const D = JRT.S[k], A = D.head.geometry.attributes.aTl.array; for (let j = 0; j < D.nh; j++) { if (A[j] > 0.5) a1++; else a0++; } if (Array.from(D.mid.geometry.attributes.aTl.array).some((v) => v)) wr++; } }
+  const src2 = fs.readFileSync(path, 'utf8'); ok('最後尾は尾灯・先頭は前照灯', a0 > 20 && a1 > 20 && Math.abs(a0 - a1) < 0.35 * a0 && !wr && /if\(aTl>\.5\)/.test(src2) && /#ff2a18/.test(src2), '先頭と最後尾が同じくらい', '先頭 ' + a0 + '・最後尾 ' + a1);
 }
 console.log(ng ? 'RESULT: FAIL(' + ng + '項目NG)' : 'RESULT: PASS'); process.exit(ng ? 1 : 0);

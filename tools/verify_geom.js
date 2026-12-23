@@ -15,7 +15,7 @@ const X = require('./stub_three')(path,
   'DOM:DOM,STA:STA,frame:frame,railY:railY,prjXY:prjXY,deckHalf:deckHalf,TRACKS:TRACKS,platRange:platRange,' +
   'stopPosOf:stopPosOf,DECK_END:DECK_END,PS0:PS0,DECK_DROP:DECK_DROP,GIRDER:GIRDER,terH:terH,' +
   'GSR:(typeof GSR!=="undefined"?GSR:null),ROADS_PL:ROADS_PL,VIA_COLS:VIA_COLS,K21:K21,TRAIN_CARS:TRAIN_CARS,' +
-  'surfH:surfH,jrAt:jrAt,' +
+  'surfH:surfH,jrAt:jrAt,MNT:MNT,STRUCT:STRUCT,roadHit:roadHit,RAIL_TOP:RAIL_TOP,' +
   'VIA_THRU:(typeof VIA_THRU!=="undefined"?VIA_THRU:[]),PIERS:PIERS,SG_DECK:(typeof SG_DECK!=="undefined"?SG_DECK:[])');
 
 /* ---- 検証側が独立に持つ基準値 ---- */
@@ -23,6 +23,10 @@ const REF = {
   R_MIN: 140,          // 最小曲線半径[m](推定の線形の下限。普通鉄道構造規則の本線の下限 160m より緩い既存区間を含むため 140m)
   G_MAX: 0.035,        // 最急勾配(35‰)
   G_PLAT: 0.005,       // ホームの中の勾配(5‰)
+  // 北品川の保守線と保守用斜路(東京都のパンフレット 000051458 p.4 の平面図・縦断図、p.6 の d-d 断面からの読み取り)
+  MNT: {OFF: 11.5, EDGE: 14.5, TOL: 0.5, STA: [628, 741],          // 保守線の中心・床版の西の縁(線路の中心から西へ)[m]、ホームの範囲
+    RAMP: [[505, 14.8], [533, 12.9], [562, 10.8], [591, 8.8]], RT: 0.6, TOP: 493, BOT: 604,    // 斜路の路面の TP と読み取りの誤差
+    GRADE: 0.10, ROOM: 4.0, HW: 1.6},                               // 斜路の勾配・斜路の上の桁下(作業車)・保守線の車両の半幅
   EDGE: 2.34,          // 構造物の半幅 − 最も外の線路の中心[m](車両限界の半幅 1.70 + 保守の通路など)
   JR_CLEAR: 6.0,       // JR 等の線路のレール面から桁下まで[m](架線を張る高さ)
   JR_RAIL_H: 0.46,     // 描いた JR の線路のレール面の高さ(地表から。道床 0.30+レール 0.16)
@@ -73,10 +77,44 @@ const grade = (s) => (X.railY(s + 5) - X.railY(s - 5)) / 10;
 {
   let mmin = Infinity, at = null;
   for (let s = X.DOM.x0; s <= X.DECK_END; s += 1) {
-    let o = 0; for (const t of X.TRACKS) if (s >= t.x0 && s <= t.x1) o = Math.max(o, Math.abs(t.zf(s)));
+    let o = 0; for (const t of X.TRACKS) if (s >= t.x0 && s <= t.x1 && !/^保守線/.test(t.id)) o = Math.max(o, Math.abs(t.zf(s)));   // 保守線は床版が別(下の 3b)
     const m = X.deckHalf(s) - o; if (m < mmin) { mmin = m; at = s; }
   }
   ok('構造の半幅 − 最も外の線路', mmin >= REF.EDGE - 1e-6, '≥' + REF.EDGE + 'm', mmin.toFixed(2) + 'm(s=' + at + ')');
+}
+
+/* ---- 3b. 北品川の保守線と保守用斜路 ---- */
+{
+  const M = X.MNT, R = REF.MNT, t = X.TRACKS.find((q) => /^保守線/.test(q.id)), slab = X.STRUCT.filter((q) => q.tag === '保守線の床版');
+  ok('保守線がある・ホームの範囲を通る', !!t && t.x0 < R.STA[0] && t.x1 >= R.STA[1], 's ' + R.STA.join('〜'), t ? t.x0.toFixed(0) + '〜' + t.x1.toFixed(0) : '無い');
+  let d1 = 0, m = 9, bad = null;
+  if (t) for (let s = Math.ceil(t.x0); s <= t.x1; s++) {
+    if (s >= R.STA[0] && s <= R.STA[1]) d1 = Math.max(d1, Math.abs(-t.zf(s) - R.OFF), Math.abs(M.out(s) - R.EDGE));
+    m = Math.min(m, Math.max(X.deckHalf(s), M.out(s)) + t.zf(s));
+    // 作業車の通る空間(半幅 HW・レール面+0.3〜3.8m)に高欄・壁・外装が入らない
+    for (const q of X.STRUCT) if (s >= q.s0 && s <= q.s1 && /高欄|外装|柱|上屋|大屋根/.test(q.tag) && !bad) {
+      if (q.tag === '高欄') { if (Math.abs(-t.zf(s) - X.deckHalf(s)) < R.HW + 0.1 && q.o1 < 0) bad = '高欄 s=' + s; }
+      else if (q.s1 - q.s0 < 3 && q.o0 < t.zf(s) + R.HW && q.o1 > t.zf(s) - R.HW && q.y1 > X.railY(s) + 0.3 && q.y0 < X.railY(s) + 3.8) bad = q.tag + ' s=' + s;
+    }
+  }
+  ok('保守線の位置・床版の縁(d-d 断面)', !!t && d1 <= R.TOL, R.OFF + 'm・' + R.EDGE + 'm(±' + R.TOL + ')', d1.toFixed(2) + 'm の差');
+  ok('保守線の中心 → 床版の縁', m >= REF.EDGE - 1e-6 && slab.length > 0, '≥' + REF.EDGE + 'm', m.toFixed(2) + 'm・床版 ' + slab.length + '区画');
+  ok('保守線の車両の空間に高欄・柱が無い', bad === null, '0件', bad || '0件');
+  let dr = 0, g = 0, room = 9, dt = 9, db = 9, off = 9;
+  for (const [s, tp] of R.RAMP) dr = Math.max(dr, Math.abs(M.rampY(s) + 3 - tp));
+  for (let s = R.TOP - 5; s <= R.BOT; s++) {
+    g = Math.max(g, Math.abs(M.rampY(s + 1) - M.rampY(s)));
+    const eo = Math.max(X.deckHalf(s), M.out(s)); if (eo > -M.rOff - M.rHw + 0.3) room = Math.min(room, X.railY(s) - (s < M.cols[0].s - 2 ? REF.DECK_DROP + 0.40 : REF.GIRDER) - M.rampY(s));   // 柱の列より南は床版(厚 0.40)だけ、北は横梁の下端
+    off = Math.min(off, -M.rOff - M.rHw - X.deckHalf(Math.min(s, 575)));
+  }
+  { const f = X.frame(R.BOT, M.rOff); dt = Math.abs(M.rampY(R.TOP - 4) - X.railY(R.TOP - 4) - X.RAIL_TOP); db = Math.abs(M.rampY(R.BOT) - X.terH(f.x, f.z) - REF.ROAD_Y); }
+  ok('斜路の路面の高さ(縦断図)', dr <= R.RT, '±' + R.RT + 'm', dr.toFixed(2) + 'm');
+  ok('斜路の上端=レール面・下端=地表', dt <= 0.05 && db <= 0.35, '≤0.05・≤0.35m', dt.toFixed(2) + '・' + db.toFixed(2) + 'm');
+  ok('斜路の勾配', g <= R.GRADE, '≤' + R.GRADE * 100 + '%', (g * 100).toFixed(1) + '%');
+  ok('斜路の上の桁下', room >= R.ROOM, '≥' + R.ROOM + 'm', room.toFixed(2) + 'm');
+  let cb = null; for (const c of M.cols) { if (c.s < R.BOT && Math.abs(c.o - M.rOff) < M.rHw + 0.45) cb = '斜路の中 s=' + c.s; const f = X.frame(c.s, c.o); if (X.roadHit(f.x, f.z, 0.3)) cb = '道路の上 s=' + c.s; }
+  for (const s of M.piers) { const f = X.frame(s, M.rOff); if (X.roadHit(f.x, f.z, 0.3)) cb = '橋脚が道路の上 s=' + s; }
+  ok('保守線・斜路の柱が道路と斜路に入らない', cb === null && M.cols.length >= 8 && M.piers.length >= 5, '0本', cb || '0本(柱 ' + M.cols.length + '・橋脚 ' + M.piers.length + ')');
 }
 
 /* ---- 4. JR 等の線路の上の桁下の離隔 ---- */
