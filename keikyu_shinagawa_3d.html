@@ -1000,7 +1000,7 @@ const CONC_AT={'品川':-16}, CONC_HALF=18;
 const CONC_EXT={};   // 橋上駅舎の範囲の登録簿 {pq,o0,o1,yF}(7章。品川の自由通路の延伸が使う)
 const CONC_CUT=7.02;
 const concMid=st=>{const r=platRange(st);return (r[0]+r[1])/2+(CONC_AT[st.n]||0);};
-CUT_DECKS.push({kind:'覆い',aS:1940,bS:CUT_END,aN:1940,bN:CUT_END,bot:DECK_BOT,top:0.95});      // ここから北は地下(上面は周りの地盤 TP 約4m)(本線のレール面 TP−4m 以下)
+CUT_DECKS.push({kind:'覆い',aS:1917,bS:CUT_END,aN:1917,bN:CUT_END,bot:-0.10,top:0.95});      // 引上線の終わり(s 1915)のすぐ北から地下(架線の上 0.3m を取れる最も南の位置)(上面は周りの地盤 TP 約4m)(本線のレール面 TP−4m 以下)
 /* 掘割を渡る物の下には架線柱を立てない(柱の頂部とビームはレール面+7.4m=地表の上へ出る)。その下の支持点は大屋根と
    同じく床版の下面から吊る(6b章 cutDeckRoof)。支持点が床版の縁に来ない(柱が縁に接して立たない)ように、架線柱の格子の起点を
    選ぶ(layPoles) */
@@ -1040,6 +1040,8 @@ function layPoles(){
     if(a1+PG.DECK_IN<b0-PG.DECK_IN){ NG0.push([a0-PG.DECK_OUT,a1+PG.DECK_IN]); NG0.push([b0-PG.DECK_IN,b1+PG.DECK_OUT]); }
     else NG0.push([a0-PG.DECK_OUT,b1+PG.DECK_OUT]);
   }
+  // 北品川の保守線が本線の柱の列(線路の中心から約3.95m)を横切る範囲には、どの柱も来ないようにする(2b章 MNT)
+  { let a=null,b=null; for(let s=MNT.s0;s<MNT.x1&&b===null;s+=0.1){ const o=-MNT.zf(s); if(a===null&&o>2.14) a=s; if(o>5.80) b=s; } NG0.push([a,b]); }
   const NG=NG0.map(r=>[Math.max(r[0],lo),Math.min(r[1],hi)]).filter(r=>r[1]>r[0]);   // 格子の点を置く範囲の外の区間は見ない
   const marginOf=a=>{               // 格子の点と置かない区間の最も近い距離(区間の中に点があれば負)の最小
     let m=1e9;
@@ -5963,6 +5965,11 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
       '   else if(bwK<9.5) col=mix(wc,vec3(.72,.72,.70),.55)*(bwLp.y>.92?.75:1.);\n'+                           // 遠景のバルコニーの手すり
       '   else col=wc*pm*tint*(1.-.10*(1.-bwLp.y));\n'+                                                           // 雨だれ
       '  }\n'+
+      // 業務ビルの細い窓枠・柱(2026-12-23):1画素の中の4点で外装を判定し、壁・枠・ガラスを割合で混ぜる(以前は画素より細い枠が点線に見えた)
+      '#if __VERSION__>=300||defined(GL_OES_standard_derivatives)\n  { vec2 ex=vec2(dFdx(u),dFdx(yr)), ey=vec2(dFdy(u),dFdy(yr)); float sz=max(abs(ex.x)+abs(ey.x),abs(ex.y)+abs(ey.y));\n'+
+      '   if(wt>1.5&&wt<2.5&&sz>.012&&sz<2.5){ float nW=0., nF=0., nG=0.; for(int q=0;q<4;q++){ vec2 o=q==0?vec2(.125,.375):(q==1?vec2(-.375,.125):(q==2?vec2(.375,-.125):vec2(-.125,-.375))), p2=vec2(u,yr)+ex*o.x+ey*o.y, c2, l2; float k2;\n'+
+      '     bwFacade(wt,fs,p2.x,L,p2.y,H,fh,wfl,seed,tw,nz,step(uAttD,dist),k2,c2,l2); if(k2<.5||k2>9.5) nW+=1.; else if(k2<1.5) nG+=1.; else if(k2<2.5) nF+=1.; }\n'+
+      '    if(nW+nF+nG>3.5){ vec3 gc=bwK>.5&&bwK<1.5?col:vec3(.06,.075,.085); col=(wc*pm*tint*nW+fcol*nF+gc*nG)*.25; bwGl=nG*.25; } } }\n#endif\n'+
       // 窓が画素より細かくなる遠くでは、壁と窓を平均した色へ(品川版 2026-12-22。ちらつきと砂目を抑える)
       '#if __VERSION__>=300||defined(GL_OES_standard_derivatives)\n  if(wt<2.5){ float px=max(fwidth(u),fwidth(yr)), fa=smoothstep(.45,1.9,px)*.85; col=mix(col,mix(wc*pm*tint,vec3(.09,.10,.105),fs>6.5?.72:(wt>1.5?.46:.24)),fa); bwGl*=1.-fa*.6; }\n#endif\n'+
       '  diffuseColor.rgb=col*mix(ao,1.,bwGl*.5);\n')+
@@ -10541,11 +10548,14 @@ const ROAD_NEAR=100;             // 車と人を描く線路からの距離[m](2
   }
   // 車を置く:渋滞の車線は車間 2〜4m で詰める。ほかは約80m(1車線の道は160m)に1台。トラック・バスは幹線に多い
   const pickKind=heavy=>{const r=Math.random(); return heavy?(r<0.62?'car':r<0.74?'van':r<0.9?'truck':'bus'):(r<0.78?'car':r<0.92?'van':'truck');};
+  /* 車線の実際の長さの割合(2026-12-23):線路に並ぶ車線は線路の距離 s を目盛りにしているので、曲線の内側では 1 目盛りが 1m より短く、
+     車間を目盛りで取ると車が重なった(八ツ山の曲線)。2m ごとに測っておき、車間と速さを実際の長さで計算する */
+  for(const L of RD_LANES){ const n=Math.max(1,Math.ceil((L.L1-L.L0)/2)); L.M=Array.from({length:n+1},(_,i)=>{const u=clamp(L.L0+i*2,L.L0+0.5,L.L1-0.5), a=L.pos(u-0.5), b=L.pos(u+0.5); return clamp(Math.hypot(b.x-a.x,b.z-a.z),0.3,2);}); L.met=u=>L.M[clamp(Math.round((u-L.L0)/2),0,n)]; }
   for(const L of RD_LANES){
     const len=L.L1-L.L0;
     if(L.heavy){ let u=L.L0+Math.random()*3;
       while(true){ const k=pickKind(true), Lh=VEH[k].L; if(u+Lh>L.L1) break;
-        RD_CARS.push({lane:L,u:u+Lh/2,v:0,kind:k,c:CARCOL[Math.floor(Math.random()*CARCOL.length)],k:1}); u+=(Lh+3+Math.random()*2)*2; } }   // 密度は以前の半分(2026-10-12 利用者指示)
+        RD_CARS.push({lane:L,u:u+Lh/2,v:0,kind:k,c:CARCOL[Math.floor(Math.random()*CARCOL.length)],k:1}); u+=(Lh+3+Math.random()*2)*2/L.met(u); } }   // 密度は以前の半分(2026-10-12 利用者指示)
     else{ const n=Math.max(1,Math.round(len/(L.off>0?53:107))), v=7+Math.random()*4;              // 以前(80m/160m に1台)の1.5倍
       for(let j=0;j<n;j++){ const k=pickKind(false); RD_CARS.push({lane:L,u:L.L0+len*(j+Math.random()*0.6)/n,v:v,kind:k,c:CARCOL[Math.floor(Math.random()*CARCOL.length)],k:0.95+Math.random()*0.1}); } }
   }
@@ -10579,10 +10589,10 @@ function stepRoadCars(dt){
     for(let i=0;i<A.length;i++){
       const c=A[i], f=A[(i+1)%A.length];
       let gap=(pos(f)-pos(c)+R)%R; if(A.length===1) gap=R;
-      gap-=(c.L+f.L)/2;
+      let mt=1; if(L.met){ mt=L.met(c.u); for(let q=1;q<=4;q++){ let w=c.u+L.dir*Math.min(gap,40)*q/4; if(w>L.L1) w-=R; else if(w<L.L0) w+=R; mt=Math.min(mt,L.met(w)); } } gap=gap*mt-(c.L+f.L)/2;      // 目盛り → 実際の長さ
       const vt=L.heavy?c.v0*Math.max(0,Math.sin(0.35*RD_T+c.ph*0.15-pos(c)*0.04)*0.8+0.45):c.v0;
       c.v=Math.max(0,Math.min(vt,(gap-2.0)/1.0));
-      c.u+=L.dir*c.v*dt;
+      c.u+=L.dir*c.v*dt/(L.met?L.met(c.u):1);
       if(c.u>L.L1) c.u=L.L0+(c.u-L.L1); else if(c.u<L.L0) c.u=L.L1-(L.L0-c.u);   // 端で反対の端から入り直す
     }
   }
