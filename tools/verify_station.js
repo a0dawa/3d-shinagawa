@@ -19,7 +19,7 @@ const X = require('./stub_three')(path,
   'PSD:PSD,K8:K8,DECK_END:DECK_END,LODS:LODS,POLE_S:POLE_S,WIRE_CAT:WIRE_CAT,' +
   'GUIDES:GUIDES,depList:depList,pidsSetTime:pidsSetTime,' +
   'PEOPLE:(typeof PEOPLE!=="undefined"?PEOPLE:[]),scene:scene,STD:STD,POLES:(typeof POLES!=="undefined"?POLES:[]),' +
-  'TURNOUTS:TURNOUTS,BUFFERS:BUFFERS,prjXY:prjXY,RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,VIA_COLS:VIA_COLS,lodStruct:lodStruct,camera:camera,' +
+  'TURNOUTS:TURNOUTS,BUFFERS:BUFFERS,PULL:PULL,prjXY:prjXY,RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,VIA_COLS:VIA_COLS,lodStruct:lodStruct,camera:camera,' +
   'trains:trains,stepWorld:stepWorld,FLOW:FLOW,stopPosOf:stopPosOf,CAR_HALF:CAR_HALF,placeTrain:placeTrain,trainPSD:trainPSD,' +
   'PSD_MARKS:(typeof PSD_MARKS!=="undefined"?PSD_MARKS:null),setPSD:setPSD,' +
   'SIGN_NUMS:(typeof SIGN_NUMS!=="undefined"?SIGN_NUMS:null),CLOCKS:(typeof CLOCKS!=="undefined"?CLOCKS:null),' +
@@ -448,8 +448,11 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
   ok('内側の線の分岐の位置(南だけ)', bT === null && nT === RW.TURN_N, '駅の中心から ' + RW.TIP + '±' + RW.TIP_TOL + 'm(' + RW.TURN_N + '組)', bT || nT + '組');
   // 内側の線の北の端は引上線の車止め(ホームの北端より先)
   const pulls = X.TRACKS.filter((t) => /副本線/.test(t.id));
-  const badP = pulls.filter((t) => !X.BUFFERS.some((b) => b.id === t.id) || !(t.x1 > X.platRange(X.STA.find((z) => z.n === '品川'))[1] + 100));
-  ok('内側の線は泉岳寺方の引上線(車止め)', pulls.length === 2 && badP.length === 0, '2線・ホームの北端の 100m より先に車止め', pulls.length + '線' + (badP.length ? '・' + badP.map((t) => t.id).join(',') : ''));
+  // 2026-12-23:引上線は本線が地下へ下りる所から先を PULL(地表の高さ)として続ける。計画の縦断図で、ホームの北端から約 370m 先(±30m)で終わる
+  const north = X.platRange(X.STA.find((z) => z.n === '品川'))[1];
+  const badP = pulls.filter((t) => { const q = X.PULL.tracks.find((u) => Math.abs(u.x0 - t.x1) < 0.1 && Math.abs(u.zf(u.x0) - t.zf(t.x1)) < 0.01);
+    return !q || !X.BUFFERS.some((b) => b.id === q.id) || Math.abs(q.x1 - north - 370) > 30 || Math.abs(X.PULL.y - X.railY(t.x1 - 30)) > 0.05; });
+  ok('内側の線は泉岳寺方の引上線(車止め)', pulls.length === 2 && badP.length === 0, '2線・ホームの北端から 370±30m で車止め・地表の高さ', pulls.length + '線' + (badP.length ? '・' + badP.map((t) => t.id).join(',') : ''));
   let bE = null, nE = 0;
   for (const n of RW.QUAD) {
     const st = X.STA.find((z) => z.n === n);

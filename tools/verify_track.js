@@ -9,7 +9,7 @@
 //   使い方: node tools/verify_track.js [keikyu_shinagawa_3d.html]
 const path = process.argv[2] || 'keikyu_shinagawa_3d.html';
 const X = require('./stub_three')(path,
-  'TRACKS:TRACKS,TURNOUTS:TURNOUTS,FROGS:FROGS,RAILS:RAILS,BUFFERS:BUFFERS,BEDS:BEDS,STRUCT:STRUCT,' +
+  'TRACKS:TRACKS,PULL:PULL,TURNOUTS:TURNOUTS,FROGS:FROGS,RAILS:RAILS,BUFFERS:BUFFERS,BEDS:BEDS,STRUCT:STRUCT,' +
   'scene:scene,MAT:MAT,FAST1_GEO:FAST1_GEO,FAST2_GEO:FAST2_GEO,railY:railY,frame:frame,RAIL_TOP:RAIL_TOP,DOM:DOM,' +
   'SWITCHES:SWITCHES');
 
@@ -40,6 +40,8 @@ for (let s = X.DOM.x0 - 20; s <= X.DOM.x1 + 20; s += 1) {
   if (!GRID.has(k)) GRID.set(k, []);
   GRID.get(k).push(TAB.length - 1);
 }
+// 品川版:引上線の地表の部分(中央の2線)は、本線と別の高さ PULL.y
+function railSO(s, off) { const P = X.PULL; return P.tracks.length && s >= P.s0 - 0.05 && s <= P.s1 + 0.6 && Math.abs(off) < 3.6 ? P.y : X.railY(s); }
 function toSO(x, z) {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   let best = null, bd = 1e18;
@@ -78,7 +80,7 @@ const tracksAt = (s) => X.TRACKS.filter((t) => s >= t.x0 - 1e-6 && s <= t.x1 + 1
   let bad = null, n = 0;
   for (const r of X.RAILS) {
     if (r.kind !== 'レール') continue;
-    const t = X.TRACKS.find((q) => q.id === r.id);
+    const t = X.TRACKS.concat(X.PULL.tracks).find((q) => q.id === r.id);
     for (let s = r.s0; s <= r.s1 + 1e-9; s += Math.max(0.5, (r.s1 - r.s0) / 20)) {
       n++;
       const d = Math.abs(r.o(s) - (t.zf(s) + r.r * half));
@@ -94,7 +96,7 @@ const tracksAt = (s) => X.TRACKS.filter((t) => s >= t.x0 - 1e-6 && s <= t.x1 + 1
     for (let i = 0; i < P.length; i += 3) {
       const q = toSO(P[i], P[i + 2]); if (!q) continue;
       nv++;
-      const d = Math.abs(P[i + 1] - (X.railY(q.s) + X.RAIL_TOP));
+      const d = Math.abs(P[i + 1] - (railSO(q.s, q.off) + X.RAIL_TOP));
       if (d > worst) { worst = d; at = 's=' + q.s.toFixed(1); }
     }
   }
@@ -121,7 +123,7 @@ const near = (L, s, w) => { let lo = 0, hi = L.length; while (lo < hi) { const m
   // まくらぎの上面の高さ:レールの底(レール面-レールの高さ)からタイプレートぶん下
   let bad = null;
   for (const t of TIES) {
-    const gap = X.railY(t.s) + X.RAIL_TOP - REF.RAIL_H - t.y;
+    const gap = railSO(t.s, t.off) + X.RAIL_TOP - REF.RAIL_H - t.y;
     if ((gap < REF.SEAT[0] - 1e-6 || gap > REF.SEAT[1] + 1e-6) && !bad) bad = ['s=' + t.s.toFixed(1), (gap * 1000).toFixed(1) + 'mm'];
   }
   ok('レール(高さ' + REF.RAIL_H * 1000 + 'mm)がまくらぎに載る', bad === null && TIES.length > 0,
@@ -292,9 +294,11 @@ const near = (L, s, w) => { let lo = 0, hi = L.length; while (lo < hi) { const m
 /* ---- 5. 行き止まりに車止め ---------------------------------------------- */
 {
   let bad = null, n = 0;
-  for (const t of X.TRACKS) for (const e of [t.x0, t.x1]) {
+  // 品川版:引上線の地表の部分(PULL。エンジンの線路 TRACKS とは別に作り、レール面は本線と違う高さ PULL.y)も一緒に見る
+  const TALL = X.TRACKS.concat(X.PULL.tracks), railT = (t, s) => (X.PULL.tracks.includes(t) ? X.PULL.y : X.railY(s));
+  for (const t of TALL) for (const e of [t.x0, t.x1]) {
     if (Math.abs(e - X.DOM.x0) < 10 || Math.abs(e - X.DOM.x1) < 10) continue;
-    if (X.TRACKS.some((u) => u !== t && e >= u.x0 - 0.05 && e <= u.x1 + 0.05 && Math.abs(u.zf(e) - t.zf(e)) < 0.03)) continue;
+    if (TALL.some((u) => u !== t && e >= u.x0 - 0.05 && e <= u.x1 + 0.05 && Math.abs(u.zf(e) - t.zf(e)) < 0.03)) continue;
     n++;
     const b = X.BUFFERS.find((q) => q.id === t.id && Math.abs(q.end - e) < 1e-6);
     if ((!b || Math.abs(b.s - e) > 3 || b.s < t.x0 || b.s > t.x1) && !bad) bad = [t.id, 's=' + e.toFixed(1)];
@@ -306,9 +310,9 @@ const near = (L, s, w) => { let lo = 0, hi = L.length; while (lo < hi) { const m
      ・車止標識:線路の中心・一辺 0.3〜0.5m・レール面から 1.0〜1.8m */
   { let b2 = null; const half = (REF.GAUGE + REF.HEAD) / 2;
     for (const B of X.BUFFERS) {
-      const t = X.TRACKS.find((q) => q.id === B.id), f = B.end === t.x1 ? 1 : -1, c = X.frame(B.end - f * 1.2, t.zf(B.end)), V = [], E = [];
+      const t = TALL.find((q) => q.id === B.id), f = B.end === t.x1 ? 1 : -1, c = X.frame(B.end - f * 1.2, t.zf(B.end)), V = [], E = [];
       for (const m of meshes) { const a = m.geometry.attributes.position; if (!a || !a.array) continue; const P = a.array;
-        const put = (x, y, z, mid) => { const q = toSO(x, z); if (!q) return; const u = f * (q.s - B.end), h = y - X.railY(q.s) - X.RAIL_TOP; if (u < -3 || u > 0.05) return; (mid ? E : V).push([u, q.off - t.zf(q.s), h]); };
+        const put = (x, y, z, mid) => { const q = toSO(x, z); if (!q) return; const u = f * (q.s - B.end), h = y - railT(t, q.s) - X.RAIL_TOP; if (u < -3 || u > 0.05) return; (mid ? E : V).push([u, q.off - t.zf(q.s), h]); };
         for (let i = 0; i < P.length; i += 3) { if (Math.abs(P[i] - c.x) > 4 || Math.abs(P[i + 2] - c.z) > 4) continue; put(P[i], P[i + 1], P[i + 2]); }
         const I = m.geometry.index ? m.geometry.index.array : null, n = I ? I.length : P.length / 3;                    // 長い辺の途中も(横木の頂点は両端にしか無い)
         for (let k = 0; k < n; k++) { const i = 3 * (I ? I[k] : k); if (Math.abs(P[i] - c.x) > 4 || Math.abs(P[i + 2] - c.z) > 4) continue;

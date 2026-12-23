@@ -272,11 +272,11 @@ const DECK_DROP=.55, GIRDER=2.4;
 const Y_TP=3.0;                                        // ワールドの Y=0 の標高 TP[m]
 const RAW={
  // [名称, 配線表示, タイプ, 意匠色, 工区kk, 南端緯度,南端経度, 北端緯度,北端経度](ホームの両端。南=新馬場方=s の小さい側)
- // 品川は現況の高架駅の中心から泉岳寺方へ50m(推定)。ホーム延長は東京都の資料で 品川 約221m・北品川 約113m。新馬場(既存)は 120m(推定)
+ // 品川・北品川の位置は東京都のパンフレット p.4 の平面図(2026-12-23。品川は以前の推定より約 84m 泉岳寺方=現況の駅の中心から約 130m 北)。ホーム延長は図でも 品川 221m・北品川 112m。新馬場(既存)は 120m(推定)
  sta:[
   ['新馬場','相対式2面2線・既存高架','side',0x9aa0a6,0, 35.6160091,139.7415717, 35.6170761,139.7413543],
-  ['北品川','相対式2面2線・高架','side',0x9fc4d8,1, 35.6219592,139.7394197, 35.6229576,139.7391730],   // ホーム延長 約113m(東京都の資料)
-  ['品川','島式2面4線・地平(推定)','quad',0xd8183a,1, 35.6272149,139.7380781, 35.6292150,139.7381379]],
+  ['北品川','相対式2面2線・高架','side',0x9fc4d8,1, 35.6219120,139.7394465, 35.6229133,139.7392636],   // 計画の平面図から。ホーム延長 約113m(東京都の資料)
+  ['品川','島式2面4線・地平','quad',0xd8183a,1, 35.6279783,139.7381653, 35.6299718,139.7381665]],
  // 京急 現況中心線:国土地理院ベクトルタイル(2500レベル)の上下線2本の中点を平滑化。北(泉岳寺)→南、10m 刻み(配列は1行1要素)
  line:[
   [35.6393759,139.7403832],
@@ -587,28 +587,43 @@ const RAW={
   [35.6127213,139.7422590],
   [35.6126324,139.7422775]
  ],
- // 別線(現況の東側へ敷設):[振り始め, 全振り開始, 全振り終了, 戻り終了(現況線の北端からの距離 m), 東への振り量 m](推定)
- shift:[[1600,1735,1985,2150,10]],
+ /* 計画の線形(2026-12-23 推定から差し替え):[現況線の北端からの距離 m, 現況線から東への振れ m]。
+    東京都「京浜急行本線(泉岳寺駅〜新馬場駅間)の連続立体交差事業について」p.4 の平面図(ベクター)の赤い線(事業区間)と黒い線(現況)の差。
+    図は現況線に重ねて位置を合わせた(縮尺 2.148m/pt・ずれの中央値 2.5m。事業区間 1,711m・北品川のホーム 113m・品川のホーム 221m が公表値と合う)。
+    駅の中(1050〜1385)は図の現況線が国土地理院の線の中点と別の所を通るので、前後のずれ(−4.5m)で補正した。読み取りの精度は ±3m 程度 */
+ plan:[[600,0],[640,.3],[690,3],[740,5.2],[790,5],[840,3.4],[900,3.1],[950,3.6],[1000,3.2],[1050,.4],[1100,-1.6],[1153,-2.2],[1205,-.6],[1256,1.3],[1282,2.9],
+  [1308,5.5],[1333,8.9],[1359,12.2],[1384,14.4],[1410,14.6],[1450,13],[1500,10.8],[1550,10.2],[1600,11.8],[1640,13],[1690,12.8],[1770,12.0],[1820,10.6],[1870,8.6],[1925,6],[1977,2.3],[2004,.4],[2030,0]],
  // 新設区間の線形の平滑化(現況線の折れ=国土地理院の線形の誤差を含む を均す):[台形4点(同上の距離 m), ガウスσ m](推定)
  smooth:[
-  [1380,1410,1480,1510,25],
-  [1500,1580,1780,1860,50],
+  [620,680,980,1040,30],
+  [1010,1060,1330,1390,45],
+  [1340,1400,1560,1620,45],
+  [1530,1600,1800,1870,42],
   [1930,1960,2040,2080,30],
   [2160,2210,2300,2350,20]],
- // 縦断:[s, レール面 Y(=TP−3.0)](推定)。間は直線勾配、折点は長さ vc の縦曲線で丸める
- //   新馬場の既存高架(TP12.0)→ 北品川の高架駅(TP17.4)→ 35‰で下り、八ツ山で JR と品川第一踏切の道路を越える
- //   → 品川は地平のホーム(TP4.9。JR 側の地盤より約1.9m 上)→ 31‰で下り、掘割を経てトンネル(泉岳寺方)へ
+ /* 縦断:[s, レール面 Y(=TP−3.0)]。間は直線勾配、折点は長さ vc の縦曲線で丸める(2026-12-23 推定から差し替え)
+    ・新馬場の既存高架(s<304):東京都の区部点群(航空レーザ。上下線の中心のまわりの点の低い側)の実測。TP 12.36、事業区間の起点で 13.8
+    ・事業区間:東京都のパンフレット p.4 の縦断図(ベクター)の赤い線。縦の縮尺は図の地表の線と標高データの5点の照合で 0.562m/pt(±0.2m)。
+      起点の高さは図で 13.96・実測で 13.8 と合う。読み取りの精度は ±0.3m 程度
+      北品川 TP17.7〜18.2・八ツ山を 33.7‰で下る・品川 TP3.85(図は 3.5〜3.6。床版を地盤の上に置くため +0.3m)・泉岳寺方は 34‰で地下へ */
  prof:[
-  [-646,9.0],
-  [293.6,9.0],
-  [563.6,14.4],
-  [850.6,14.4],             // 北品川の高架駅の泉岳寺方から 35‰ で下る(八ツ山で JR を跨ぐ桁下 6.0m を取る)
-  [1207.6,1.9],             // 品川駅 Y1.9(TP4.9)。東京都の標準横断図では線路は JR 側の地盤の高さ。JR の桁下と 35‰ から決まる最低の高さ(推定)
-  [1683.6,1.9],
-  [2653.6,-27.8]],
+  [-646,9.36],
+  [105,9.36],
+  [235,10.72],
+  [304,10.95],
+  [530,13.1],
+  [586,14.96],               // 北品川のホームの中は 0.8‰(図の読み取りは 17.7→18.2。大屋根の梁の下端がレール面+7m を割らない勾配に)
+  [760,15.10],
+  [832,14.75],
+  [890,13.52],              // 図は 13.0。品川第一踏切の道路(現況の路面 TP 約8.9m)の上に桁下 4.7m を取るため +0.5m
+  [1150,4.47],
+  [1295,0.85],
+  [1703,0.85],
+  [1985,-8.70],
+  [2653,-12.0]],
  vc:70,                    // 縦曲線の長さ[m](35‰の変化で半径2000m)
  dom:[-266,2024],          // 表示する線路の範囲 s(北端=トンネル坑口)
- ps:253.6,                 // 事業区間の南端(これより南=新馬場方の既存高架)。北端は掘割の先のトンネル(約1.7km・推定)
+ ps:304,                   // 事業区間の南端(これより南=新馬場方の既存高架)。北端は掘割の先のトンネル(約1.7km・推定)
  // 除却3踏切 [名称, 緯度, 経度](現況線と道路中心線の交点。名称は東京都の資料。位置は道路中心線との交点で、品川第一・第二の割当は推定)
  xings:[
   ['品川第一',35.6243719,139.7390336],
@@ -701,7 +716,10 @@ const CURL=(()=>{
   return o;
 })();
 function trap(x,a,b,c,d){if(x<=a||x>=d)return 0;if(x<b)return sstep((x-a)/(b-a));if(x<=c)return 1;return 1-sstep((x-c)/(d-c));}
-function eastShift(sc){let e=0;for(const r of RAW.shift)e+=r[4]*trap(sc,r[0],r[1],r[2],r[3]);return e;}
+function eastShift(sc){ const P=RAW.plan,n=P.length; if(sc<=P[0][0]||sc>=P[n-1][0]) return 0;      // 計画の振れの表(間は 3次)
+  let i=0; while(sc>P[i+1][0]) i++; const a=P[Math.max(0,i-1)],b=P[i],c=P[i+1],d=P[Math.min(n-1,i+2)],h=c[0]-b[0],t=(sc-b[0])/h,t2=t*t,t3=t2*t;
+  const m0=i>0?(c[1]-a[1])/(c[0]-a[0]):0, m1=i<n-2?(d[1]-b[1])/(d[0]-b[0]):0;
+  return (2*t3-3*t2+1)*b[1]+(t3-2*t2+t)*h*m0+(-2*t3+3*t2)*c[1]+(t3-t2)*h*m1;}
 // --- 事業後の中心線(DP:南→北。s の増す向き)。現況線を東へ振り → 平滑化 → 南北を反転 ---
 const DP={x:[],z:[],s:[]};
 {
@@ -805,7 +823,9 @@ const LM={};for(const k in RAW.lm)LM[k]=prj(RAW.lm[k][0],RAW.lm[k][1]);
 const PS0=RAW.ps;                                  // 事業区間の南端(これより南は新馬場方の既存高架)
 const DOM={x0:Math.max(CTS0+20,RAW.dom[0]), x1:Math.min(CTS1-20,RAW.dom[1]), z:520};
 // --- 縦断(区分直線+縦曲線)。折点 k の前後 L/2 を放物線で置き換える(L=vc と前後区間長の小さい方) ---
+let RAIL_LIFT=null;                      // 引上線の地表の部分を描く間だけ、レール面の高さをこの式に差し替える(6a章 buildPull)
 function railY(s){
+  if(RAIL_LIFT) return RAIL_LIFT(s);
   const P=RAW.prof,n=P.length;
   if(s<=P[0][0])return P[0][1];
   if(s>=P[n-1][0])return P[n-1][1]+(s-P[n-1][0])*(P[n-1][1]-P[n-2][1])/(P[n-1][0]-P[n-2][0]);
@@ -834,11 +854,12 @@ const RAIL_TOP=0.06;                     // 道床(railY)からレール頭頂�
    本線は南で分岐から外へ振れ(一定区間の半長 h・振り分けの長さ t)、北は引上線の終わり(KQ_PULL.end)の先で内側へ戻って(長さ KQ_PULL.tn)
    掘割の中でトンネルへ入る。ホームは島式2面(quad=[±7.5,半幅3.95])。振れ量・長さは推定 */
 const LOOP={a:11.0,h:118,t:85};
-// 品川の引上線の北端(駅の中心から 340m=ホームの北端から約230m。縦断図で品川駅と同じくらいの長さ。推定)・本線が内側へ戻る長さ[m]
-const KQ_PULL={end:STA_SG.x+340, tn:180};
+/* 引上線(2026-12-23 計画の縦断図・断面図 a-a・b-b から):本線は s≒1700 から 34‰で地下へ下り、引上線2本は地表の高さのまま a-a 断面の付近(図の赤い
+   「引上線」の始まり=s 1915)まで延びて終わる。end=エンジンの線路(本線と同じ高さ)の終わり、top=地表に残る部分の終わり、ret=本線が内側へ戻り始める所 */
+const KQ_PULL={end:1666, top:1915, ret:1800, tn:220};
 function mainOff(x){                          // 本線の線路中心の振れ(品川の前後で外側 ±13)
   const st=STA_SG; if(!st) return 2.0;
-  const a=st.x-LOOP.h, b=KQ_PULL.end;
+  const a=st.x-LOOP.h, b=KQ_PULL.ret;
   const w=x<a?1-sstep((a-x)/LOOP.t):(x<=b?1:1-sstep((x-b)/KQ_PULL.tn));
   return 2.0+LOOP.a*w;
 }
@@ -945,13 +966,13 @@ const STA_BLDG_HALF=23;
 const BLDG_AT={};
 const bldgSpan=st=>{const r=BLDG_AT[st.n]||[-STA_BLDG_HALF,STA_BLDG_HALF];return [st.x+r[0],st.x+r[1]];};
 const STAIR_AT={};
-/* 橋上駅舎の中心のずらし[m](ホームの中ほどから)。品川は JR 品川駅の人工地盤(国土地理院の線路上空の建物。s≈1365〜1467)と
-   JR 品川駅の位置(s≈1377)に合わせて泉岳寺方へ30m(推定)。ここから東西自由通路が東の JR 側・西の国道15号上空のデッキへ延びる */
-const CONC_AT={'品川':30}, CONC_HALF=18;
+/* 橋上駅舎の中心のずらし[m](ホームの中ほどから)。品川は JR 品川駅の人工地盤(国土地理院の線路上空の建物。s≈1363〜1465)の
+   中ほど(s≈1414)に合わせて横浜方へ16m(推定)。ここから東西自由通路が東の JR 側・西の国道15号上空のデッキへ延びる */
+const CONC_AT={'品川':-16}, CONC_HALF=18;
 const CONC_EXT={};   // 橋上駅舎の範囲の登録簿 {pq,o0,o1,yF}(7章。品川の自由通路の延伸が使う)
 const CONC_CUT=7.02;
 const concMid=st=>{const r=platRange(st);return (r[0]+r[1])/2+(CONC_AT[st.n]||0);};
-CUT_DECKS.push({kind:'覆い',aS:CUT_END-20,bS:CUT_END,aN:CUT_END-20,bN:CUT_END,bot:DECK_BOT,top:0.10});
+CUT_DECKS.push({kind:'覆い',aS:1940,bS:CUT_END,aN:1940,bN:CUT_END,bot:DECK_BOT,top:0.95});      // ここから北は地下(上面は周りの地盤 TP 約4m)(本線のレール面 TP−4m 以下)
 /* 掘割を渡る物の下には架線柱を立てない(柱の頂部とビームはレール面+7.4m=地表の上へ出る)。その下の支持点は大屋根と
    同じく床版の下面から吊る(6b章 cutDeckRoof)。支持点が床版の縁に来ない(柱が縁に接して立たない)ように、架線柱の格子の起点を
    選ぶ(layPoles) */
@@ -3194,7 +3215,7 @@ layTrack('本線上り-北',DECK_END,DOM.x1,zDown);layTrack('本線下り-北',D
    南の分岐の外から引上線の北端まで敷く。南は本線と重なる所を trimTracks が落として分岐器にする。北の端は車止め(6a章) */
 const LOOP_HALF=300;      // 内側の線の南の始まり(駅の中心から。分岐の先は trimTracks が縮める)
 {
-  const cx=STA_SG.x, K=KOUKU[0], e=KQ_PULL.end-6;
+  const cx=STA_SG.x, K=KOUKU[0], e=KQ_PULL.end;
   CUR=K.VGa;layTrack('副本線西-品川(内側・引上線)',cx-LOOP_HALF,e,()=>-2.0);
   CUR=K.VGn;layTrack('副本線東-品川(内側・引上線)',cx-LOOP_HALF,e,()=>2.0);
 }
@@ -3412,7 +3433,7 @@ function buildTrack(){
   const swOf=T=>SWITCHES.find(W=>W.T===T)||null;
   const dOpen=(T,s)=>Math.max(0,TRK.OPEN*(1-Math.abs(s-T.s)/Math.abs(T.heel-T.s)));   // 先端で TRK.OPEN 開く
   const BUF_END=[];                                        // 行き止まり [線路, 端(0/1)]:レールは車止めの立ち上がりまで
-  for(const t of TRACKS) for(const end of[0,1]){ const e=end?t.x1:t.x0;
+  for(const t of TRACKS) for(const end of[0,1]){ const e=end?t.x1:t.x0; if(Math.abs(e-KQ_PULL.end)<0.5) continue;      // 引上線の続き(地表の部分。8a章)がある所は車止めを置かない
     if(Math.abs(e-DOM.x0)<10||Math.abs(e-DOM.x1)<10) continue;
     if(!TRACKS.some(u=>u!==t&&e>=u.x0-0.05&&e<=u.x1+0.05&&Math.abs(u.zf(e)-t.zf(e))<0.03)) BUF_END.push([t,end]); }
   const bufCut=(t,end)=>BUF_END.some(q=>q[0]===t&&q[1]===end)?BUF.A:0;
@@ -3534,6 +3555,30 @@ function buildTrack(){
   }
   // ---- 車止め:どこにもつながらない線路の端(区域の端を除く) ----
   for(const [t,end] of BUF_END) buildBuffer(t,end);
+  buildPull();
+}
+/* 品川の引上線の地表の部分(2026-12-23。東京都の断面図 a-a・縦断図):本線が両脇の掘割を地下へ下りていく間、中央の2線は地表の高さのまま
+   KQ_PULL.top まで延びて車止めで終わる。中央の土台(掘割の底から地表まで)の上に、道床・レール・まくらぎ・締結装置・車止めを、ほかの線路と同じ部品で作る。
+   架線柱は2線の間の1本柱(50m ごと。両側へ腕)。土台の幅・柱の形は推定。登録簿 PULL */
+const PULL={tracks:[],s0:0,s1:0,hw:4.5,top:0.30,poles:[]};
+function buildPull(){
+  const s0=KQ_PULL.end, s1=KQ_PULL.top, yL=railY(STA_SG.x), HW=PULL.hw; PULL.s0=s0; PULL.s1=s1; PULL.y=yL;
+  viaEach(s0-4,s1+4,(C,a,b)=>C.mg.col(0xb7b6b0).loft(VD,a,b,s=>{const g=floorY(s)-0.1; return [[-HW,g],[-HW,PULL.top],[HW,PULL.top],[HW,g]];},{side:-1,caps:true,tag:'引上線の土台'}));
+  viaEach(s0-4,s1+4,(C,a,b)=>{ for(const sg of[-1,1]) for(const [h0,h1] of[[0.55,0.60],[1.05,1.12]]) C.md.col(0x8b9298).loft(VD,a,b,s=>[[sg*(HW-0.12)-0.03,PULL.top+h0],[sg*(HW-0.12)-0.03,PULL.top+h1],[sg*(HW-0.12)+0.03,PULL.top+h1],[sg*(HW-0.12)+0.03,PULL.top+h0]],{side:-1,closed:true}); });   // 手すり
+  for(let s=s0-3;s<=s1+3;s+=2) for(const sg of[-1,1]) chunkAt(s).md.col(0x8b9298).box(VD,s,sg*(HW-0.12),PULL.top,PULL.top+1.12,0.06,0.06);
+  RAIL_LIFT=s=>yL;
+  for(const o of[-2,2]){ const t={id:'引上線(地表)'+(o<0?'西':'東'),x0:s0,x1:s1,zf:()=>o}; PULL.tracks.push(t);
+    viaEach(s0,s1,(C,a,b)=>C.mg.loft(MAT_BALLAST,a,b,s=>[[o-TRK.BAL-0.55,PULL.top],[o-TRK.BAL,yL+TRK.BAL_Y],[o+TRK.BAL,yL+TRK.BAL_Y],[o+TRK.BAL+0.55,PULL.top]],{side:-1,cols:[0x8c877f,0x9a958c,0x8c877f],uv:(s,q)=>[s/1.2,q[0]/1.2],tag:'道床'}));
+    for(const r of[-1,1]){ railRun(s0,s1-BUF.A,s=>o+r*RAIL_OFF); RAILS.push({id:t.id,r:r,s0:s0,s1:s1-BUF.A,kind:'レール',e:null,o:()=>o+r*RAIL_OFF}); }
+    for(let s=s0+0.3;s<s1-0.4;s+=TRK.TIE_P){ const C=chunkAt(s); C.ties.push([s,o,yL,0]); C.fast2.push([s,o,yL,0]); }
+    buildBuffer(t,1); }
+  for(let s=s0+30;s<s1-8;s+=45){ const C=chunkAt(s), y=yL+RAIL_TOP; PULL.poles.push(s);
+    C.mg.col(0x9aa2a8).cyl(VD,s,0,PULL.top,y+7.2,0.14,10); C.mg.col(0xb7b6b0).box(VD,s,0,PULL.top,PULL.top+0.35,0.8,0.8);
+    for(const sg of[-1,1]) C.md.col(0x9aa2a8).tube(VD,catP(s,0,y+WIRE_CAT+0.35),catP(s,sg*2.6,y+WIRE_CAT+0.15),0.035,6).tube(VD,catP(s,0,y+WIRE_TRO+0.15),catP(s,sg*2.6,y+WIRE_CAT+0.15),0.03,6); }
+  const cw=[]; for(const o of[-2,2]) for(let s=s0;s<s1-6;s+=5){ const y=yL+RAIL_TOP, sag=q=>{const u=((q-s0-30)%45+45)%45/45; return 0.3*4*u*(1-u);}, b=Math.min(s+5,s1-6);
+    cw.push(...catP(s,o,y+WIRE_TRO),...catP(b,o,y+WIRE_TRO),...catP(s,o,y+WIRE_CAT-sag(s)),...catP(b,o,y+WIRE_CAT-sag(b)),...catP(b,o,y+WIRE_TRO),...catP(b,o,y+WIRE_CAT-sag(b))); }
+  { const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(cw,3)); const m=new THREE.LineSegments(g,mkMat('LineBasicMaterial',{color:srgb(0x3b3f43)})); m.name='引上線の電線'; scene.add(m); }
+  RAIL_LIFT=null;
 }
 /* 車止め(2026-12 利用者指示「車止めは海外のデザインだ。日本のにして」)。日本の第3種の車止め=走ってきた2本のレールそのものを逆U字に曲げた形
    (京成津田沼駅の側線などの写真):ゆるく立ち上がり、頂部で折り返して急に下り、足が前へ出る。黄色に塗り、頂部どうしを細い棒でつなぐ。
@@ -5879,14 +5924,12 @@ if(PLB){
   const L=plbDecode(PLB.b64), CH=new Map(), CHL=240;
   const N_L2=PLB.lod2b64?plbDecodeL2(PLB.lod2b64,L):0;     // LOD2(屋根の形)がある建物は近くで面そのものを描く
   if(PLB.use64){const u=atob(PLB.use64); for(let i=0;i<L.length&&i<u.length;i++) L[i].use=u.charCodeAt(i);}   // 用途の区分(plateau_import.py の USAGE)
-  /* 建物構造 stc(1 耐火・2 準防火・3 防火造・4 木造。京王の PLATEAU は属性を持つ)は国土地理院のデータに無いので用途から推定する:
-     戸建て・併用住宅(用途 1・2)=準防火 45%・防火 35%・木造 20%(足跡の位置から決める=毎回同じ)、共同住宅・業務・ほか=耐火。階数 st は
-     tools/gsi_city.py が高さ÷3.3 で入れた推定 */
-  /* 品川版:中心が JR 等の線路から 14m 以内の「普通の建物」(用途が分からず戸建てとしている物)は、操車場の詰所・機器室などとみなして倉庫・運輸
-     (用途 7)にする(2026-12-22:線路の間に切妻屋根の家が建っていた。推定) */
-  if(JRL.length) for(const b of L) if((b.use||0)<=2){ let x=0,z=0; for(const q of b.P){x+=q[0];z+=q[1];} if(jrAt(x/b.P.length,z/b.P.length,14)) b.use=7; }
-  for(const b of L){ const u=b.use||0;
-    if(u===1||u===2){ const r=(Math.abs(Math.round(b.P[0][0]*7.3+b.P[0][1]*3.9))%100)/100; b.stc=r<0.45?2:(r<0.8?3:4); } else b.stc=1; }
+  /* 建物構造 stc(0 不明・1 耐火・2 準防火・3 防火造・4 木造)と階数 st は PLATEAU 2025年度(港区・品川区)の属性(2026-12-23 差し替え。
+     以前は国土地理院の外形に、用途と面積から推定した高さ・構造・階数を付けていた) */
+  if(PLB.str64){const u=atob(PLB.str64); for(let i=0;i<L.length&&i<u.length;i++) L[i].stc=u.charCodeAt(i);}
+  /* 用途が分からない小さな建物のうち、中心が JR 等の線路から 14m 以内の物は、操車場の詰所・機器室などとみなして運輸(用途 7)にする(推定) */
+  if(JRL.length) for(const b of L) if(!b.use){ let x=0,z=0; for(const q of b.P){x+=q[0];z+=q[1];} if(jrAt(x/b.P.length,z/b.P.length,14)) b.use=7; }
+  for(const b of L) if(b.st>0&&b.h>12&&b.h/b.st>7) b.st=0;      // 階数が高さと合わない物(1階あたり 7m 超)は不明として扱う
   const N_TX=(PTX&&N_L2)?plbDecodeTex(PTX.uv64,L):null;   // 写真テクスチャ(面の数が合うときだけ)
   if(N_TX) ptxLoad();
   /* 用途ごとの外壁の色(sRGB)。住宅は暖かい白〜ベージュ、共同住宅は明るい灰〜生成り、業務は青灰、商業は温かい灰と
@@ -5904,6 +5947,7 @@ if(PLB){
     [0xc8c6b8,0xbdbbad]];                                        // 10 農林漁業ほか
   const PAL_SIDING=[0x8a8f94,0x6f747a,0xa59a8c,0x7b6a5c,0x5b6470,0xc9c2b4], PAL_WOOD=[0x8a6a4c,0x7a5c40,0x9c7b5a,0x6b5038],
         PAL_TILE=[0xb59577,0xa88a70,0xc4a888,0x9c7d63,0xd2c1a4];
+  const PAL_TOWER=[0xcfcac0,0xc3c4c4,0xd8d3c8,0xb9bdc0,0xc9bfb0,0xdcdad4];                  // 45m 以上の共同住宅(品川版。明るい灰・生成り)
   const PALS=[[0xe2dccf,0xd9d2c4,0xcfc8bb,0xe6e2d8,0xc9c3b8,0xd8d4cc],    // 低層(戸建て・アパート)
               [0xc9c8c4,0xd4d0c8,0xbdbab4,0xcfd3d6,0xd8d3c9],             // 中層
               [0xc2c8cf,0xb7bec6,0xd0d4d8,0xc8c4bd]];                      // 高層
@@ -5946,12 +5990,14 @@ if(PLB){
        PLATEAU の高さは最も高い所(棟)までなので、軒=高さ−屋根の高さ(短辺の 0.29 倍=約30°・2.4m まで) */
     const wt=winTypeOf(b.use||0,h), seed=Math.abs(Math.round(cx*3.1+cz*7.7))%997, stc=b.stc||0, fs=facadeOf(wt,stc,seed,h);
     const resi=b.use>=1&&b.use<=3;                     // 住宅の組(色を業務・工場倉庫と分ける)
-    const pal=resi&&fs===0&&pk%100<35?PAL_SIDING:(resi&&fs===5?PAL_WOOD:(resi&&fs===4?PAL_TILE:(PAL_USE[b.use||0]||PALS[h<9.5?0:(h<25?1:2)]))), hex=pal[pk%pal.length];
+    const pal=resi&&fs===0&&pk%100<35?PAL_SIDING:(resi&&fs===5?PAL_WOOD:(resi&&fs===4&&h<45?PAL_TILE:(resi&&h>=45?PAL_TOWER:PAL_USE[b.use||0]||PALS[h<9.5?0:(h<25?1:2)]))), hex=pal[pk%pal.length];
     const gable=!b.l2&&wt===0&&best.w*best.d<=250&&h>=4.5&&h<=12;
     // 屋根の高さ:階数が分かれば、軒が階数ぶんの窓の入る高さ(基礎+階数×2.45m+0.25m)より下がらないように勾配を緩める(0.8m まで)
     const rh=gable?Math.max(Math.min(0.8,h*0.2),Math.min(2.4,0.29*Math.min(best.w,best.d),b.st>0?h-(FS_G0[fs]+b.st*2.45+0.25):9)):0;
     let eave=h-rh;
-    if(b.l2){ let m=1e9; for(const S of b.l2) if(S.t===1) for(const v of S.V) m=Math.min(m,v[1]); eave=m<1e8?m:h; }   // LOD2:屋根面の最も低い所
+    if(b.l2){ let m=1e9; for(const S of b.l2) if(S.t===1) for(const v of S.V) m=Math.min(m,v[1]); eave=m<1e8?m:h;   // LOD2:屋根面の最も低い所
+      // 低層部のある高層棟(最も低い屋根が上端より 6m 超低い。戸建てを除く)は、窓を上端まで入れる(2026-12-23:低層部の屋根より上に窓が無かった)
+      if(wt!==0&&h-eave>6) eave=h-1.2; }
     const roofHex=(gable||b.l2)?ROOF_GRAY[seed%ROOF_GRAY.length]:null;
     /* 階高:階数 st があれば、壁の高さ(軒。陸屋根はパラペットの分を除く)から 1階の床(基礎)を引いて階数で割り、窓の種類ごとの範囲(FH_RANGE)に
        収める。範囲外(データの食い違い)は窓の種類の既定の階高 */
@@ -6243,7 +6289,7 @@ if(PLB){
   // 出典の表示(CC BY 4.0)
   try{
     const d=document.createElement('div');
-    d.textContent=(PLL?'建物・道路・水面':'建物')+(N_TX?'・建物の写真':'')+(TER.on?'・地形':'')+':'+PLB.source+'(CC BY 4.0)を加工'+(PLL&&globalThis.GSI_TREES?'・沿線の木の位置:地理院タイル(全国最新写真(シームレス))から推定':'')+(globalThis.PLATEAU_DEM&&/東京都/.test(PLATEAU_DEM.source)?'・地形(陸):東京都デジタルツイン実現プロジェクト 区部点群データ(CC BY 4.0)を加工':'');   // CREDITS.txt と同じ表記
+    d.textContent='建物'+(N_TX?'・建物の写真':'')+':'+PLB.source+'(CC BY 4.0)を加工'+(PLL?'・道路・水面・線路'+(TER.on?'・地形':'')+':'+PLL.source.replace('(建物の高さは推定)','')+'を加工':'')+(PLL&&globalThis.GSI_TREES?'・沿線の木の位置:地理院タイル(全国最新写真(シームレス))から推定':'')+(globalThis.PLATEAU_DEM&&/東京都/.test(PLATEAU_DEM.source)?'・地形(陸):東京都デジタルツイン実現プロジェクト 区部点群データ(CC BY 4.0)を加工':'');   // CREDITS.txt と同じ表記
     d.style.cssText='position:fixed;right:6px;bottom:4px;font:11px sans-serif;color:#334;background:rgba(255,255,255,.7);padding:1px 6px;border-radius:4px;z-index:5;pointer-events:none';
     document.body.appendChild(d);
   }catch(e){}
