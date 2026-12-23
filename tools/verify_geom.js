@@ -15,7 +15,7 @@ const X = require('./stub_three')(path,
   'DOM:DOM,STA:STA,frame:frame,railY:railY,prjXY:prjXY,deckHalf:deckHalf,TRACKS:TRACKS,platRange:platRange,' +
   'stopPosOf:stopPosOf,DECK_END:DECK_END,PS0:PS0,DECK_DROP:DECK_DROP,GIRDER:GIRDER,terH:terH,' +
   'GSR:(typeof GSR!=="undefined"?GSR:null),ROADS_PL:ROADS_PL,VIA_COLS:VIA_COLS,K21:K21,TRAIN_CARS:TRAIN_CARS,' +
-  'surfH:surfH,jrAt:jrAt,MNT:MNT,STRUCT:STRUCT,roadHit:roadHit,RAIL_TOP:RAIL_TOP,' +
+  'cutTris:cutTris,surfH:surfH,jrAt:jrAt,MNT:MNT,STRUCT:STRUCT,roadHit:roadHit,RAIL_TOP:RAIL_TOP,' +
   'VIA_THRU:(typeof VIA_THRU!=="undefined"?VIA_THRU:[]),PIERS:PIERS,SG_DECK:(typeof SG_DECK!=="undefined"?SG_DECK:[])');
 
 /* ---- 検証側が独立に持つ基準値 ---- */
@@ -31,6 +31,7 @@ const REF = {
   JR_CLEAR: 6.0,       // JR 等の線路のレール面から桁下まで[m](架線を張る高さ)
   JR_RAIL_H: 0.46,     // 描いた JR の線路のレール面の高さ(地表から。道床 0.30+レール 0.16)
   ROAD_CLEAR: 4.7,     // 道路の上の桁下の離隔[m](道路構造令の建築限界 4.5m+余裕)
+  AT_GRADE: 2.0, GRADE_S: 1300,   // 地平区間:レール面と地表の差[m]がこれ未満・始まりの s(縦断図で線路が地表に着く所)
   ROAD_Y: 0.12,        // 道路の面の高さ(地表から)
   JR_COL: 2.5,         // 柱が JR 等の線路の中心から離れるべき距離[m]
   STOP_FIT: 1.0,       // 編成の両端とホームの端の余裕[m]
@@ -144,9 +145,18 @@ const bottom = (s) => inThru(s) ? X.railY(s) - REF.DECK_DROP - REF.THRU_FLOOR : 
   for (const R of X.ROADS_PL) for (const p of R.P) {
     const q = X.prjXY(p[0], p[1]);
     if (q.s < X.DOM.x0 || q.s > X.DECK_END || Math.abs(q.off) > X.deckHalf(q.s) + 1) continue;
+    if (X.railY(q.s) - X.surfH(p[0], p[1]) < REF.AT_GRADE) continue;      // 地平区間(桁が無い)は下の「道路の面を描かない」で見る
     const c = bottom(q.s) - (X.surfH(p[0], p[1]) + REF.ROAD_Y); n++;
     if (c < cmin) { cmin = c; at = q.s; }
   }
+  // 地平区間:線路とホームの下になる現況の道路の面は切り抜いて描かない(切り抜いた後の三角形の重心が構造物の幅の 0.5m 内側に残らない)
+  let left = 0, nG = 0;
+  for (const R of X.ROADS_PL) {
+    const S = R.P.map((p) => X.prjXY(p[0], p[1])); if (Math.max(...S.map((q) => q.s)) < REF.GRADE_S || Math.min(...S.map((q) => q.s)) > X.DECK_END || Math.min(...S.map((q) => Math.abs(q.off))) > 80) continue;
+    const G = X.cutTris(R.P); nG++;
+    for (const t of G.T) { const q = X.prjXY((G.V[t[0]][0] + G.V[t[1]][0] + G.V[t[2]][0]) / 3, (G.V[t[0]][1] + G.V[t[1]][1] + G.V[t[2]][1]) / 3); if (q.s > REF.GRADE_S && q.s < X.DECK_END && Math.abs(q.off) < X.deckHalf(q.s) - 0.5) left++; }
+  }
+  ok('地平区間の下に現況の道路の面が残らない', nG > 0 && left === 0, '0枚', left + '枚(道路 ' + nG + '面)');
   ok('道路の上の桁下の離隔', n > 0 && cmin >= REF.ROAD_CLEAR, '≥' + REF.ROAD_CLEAR + 'm',
      n ? cmin.toFixed(2) + 'm(s=' + at.toFixed(0) + '・' + n + '点)' : '道路が高架の下に無い');
 }

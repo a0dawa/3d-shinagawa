@@ -683,13 +683,13 @@ function cutTris(P){
   const T0=earTri(P);
   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
   for(const p of P){x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);z0=Math.min(z0,p[1]);z1=Math.max(z1,p[1]);}
-  if(x1<CUT_BB[0]||x0>CUT_BB[1]||z1<CUT_BB[2]||z0>CUT_BB[3]) return {V:P,T:T0};
+  if(x1<CUT_BB[0]-60||x0>CUT_BB[1]+60||z1<CUT_BB[2]||z0>CUT_BB[3]+(DECK_END-GRD_S)+20) return {V:P,T:T0};     // 地平区間(GRD_S〜DECK_END)も見る
   const V=P.slice(), T=[], Q=new Map();
   const sq=i=>{let q=Q.get(i); if(!q){q=prjXY(V[i][0],V[i][1]); Q.set(i,q);} return q;};
-  const inC=q=>cutIn(q.s,q.off,CUT_W.OUT);
+  const inC=q=>cutIn(q.s,q.off,CUT_W.OUT)||grdIn(q.s,q.off);
   const rec=(a,b,c,d)=>{
     const A=sq(a),B=sq(b),C=sq(c), sMin=Math.min(A.s,B.s,C.s), sMax=Math.max(A.s,B.s,C.s);
-    if(sMax<DECK_END-1||sMin>CUT_END+1){T.push([a,b,c]);return;}
+    if(sMax<GRD_S-1||sMin>CUT_END+1){T.push([a,b,c]);return;}
     let wN=0,wS=0; for(const s of[sMin,(sMin+sMax)/2,sMax]){wN=Math.max(wN,cutHalf(s,1));wS=Math.max(wS,cutHalf(s,-1));}
     wN+=1; wS+=1;
     if((A.off>wN&&B.off>wN&&C.off>wN)||(A.off<-wS&&B.off<-wS&&C.off<-wS)){T.push([a,b,c]);return;}
@@ -852,18 +852,23 @@ const RAIL_W=0.072;                      // レール頭部の幅[m]
 const RAIL_OFF=(GAUGE+RAIL_W)/2;         // 軌道中心からレール中心までの距離[m]=0.7535
 const RAIL_TOP=0.06;                     // 道床(railY)からレール頭頂面までの高さ[m]。車両の原点もここ
 /* 品川の島式2面4線(東京都の標準横断図・施工順序図 c-c/b-b:東から 下り|ホーム|下り・上り|ホーム|上り、泉岳寺方は 下り・引上線・引上線・上り)。
-   本線=外側(±13.0)を通り、内側(±2.0)の2線は南で本線から分かれて駅の内側のホームに入り、泉岳寺方は地平の引上線になって車止めで終わる。
-   本線は南で分岐から外へ振れ(一定区間の半長 h・振り分けの長さ t)、北は引上線の終わり(KQ_PULL.end)の先で内側へ戻って(長さ KQ_PULL.tn)
-   掘割の中でトンネルへ入る。ホームは島式2面(quad=[±7.5,半幅3.95])。振れ量・長さは推定 */
-const LOOP={a:11.0,h:83,t:85};          // h:本線が外側いっぱいに広がっている範囲の半長。ホームの南の端(中心から 111m)では本線が内側へ寄り、ホームの幅が 5m になる(資料の「ホーム幅員 約5m〜12m」の細い側。2026-12-23)
+   本線=外側(中ほどで ±15.7)を通り、内側(±2.0)の2線は南で本線から分かれて駅の内側のホームに入り、泉岳寺方は地平の引上線になって車止めで終わる。
+   本線は南で分岐から外へ振れ、北は b-b 断面の間隔まで寄り、引上線の終わり(KQ_PULL.end)の先でさらに内側へ戻って
+   掘割の中でトンネルへ入る。ホームは島式2面(quad=駅の中心で [±8.85,半幅5.30]。縁は線路に沿う) */
+/* 2026-12-23 ホームの幅を資料(「ホーム幅員 約5m〜12m」・c-c 断面・b-b 断面)に合わせて変える:両端で 5m・中ほどで 10.6m。b-b 断面(ホームの北の端から 34m 北)では
+   本線 ±7.35・引上線 ±3.35。c-c 断面の 12m(本線 ±17.3)にすると、いまの JR の山手線(東へ 18.5〜20m)に近づきすぎるので、JR との間隔 3.9m を取れる ±15.7 にとどめた。
+   OFF・IN=[s, 線路の中心]の折れ線(本線・内側の線)を ±20m の移動平均で丸める(曲がり始めの半径が 390m 以上になる) */
+const LOOP={s0:1218, W:20, OFF:[[1238,2],[1335,12.0],[1405,15.7],[1480,15.7],[1580,7.35],[1800,7.35],[2000,2]], IN:[[1520,2],[1575,3.35],[1625,3.35],[1656,2]]};
+LOOP.mk=(P,W)=>{ const a=P[0][0]-W-1, n=Math.ceil((P[P.length-1][0]+W+1-a)*2)+1, T=new Float64Array(n);      // 0.5m ごとの表
+  const f=s=>{ if(s<=P[0][0]) return P[0][1]; for(let i=1;i<P.length;i++) if(s<=P[i][0]) return P[i-1][1]+(P[i][1]-P[i-1][1])*(s-P[i-1][0])/(P[i][0]-P[i-1][0]); return P[P.length-1][1]; };
+  for(let i=0;i<n;i++){ let t=0; for(let k=-40;k<=40;k++) t+=f(a+i/2+W*k/40)*(Math.abs(k)===40?0.5:1); T[i]=t/80; }
+  return s=>{ const u=(s-a)*2; if(u<=0) return T[0]; if(u>=n-1) return T[n-1]; const i=Math.floor(u); return T[i]+(T[i+1]-T[i])*(u-i); }; };
+LOOP.out=LOOP.mk(LOOP.OFF,LOOP.W); LOOP.inn=LOOP.mk(LOOP.IN,10);
 /* 引上線(2026-12-23 計画の縦断図・断面図 a-a・b-b から):本線は s≒1700 から 34‰で地下へ下り、引上線2本は地表の高さのまま a-a 断面の付近(図の赤い
    「引上線」の始まり=s 1915)まで延びて終わる。end=エンジンの線路(本線と同じ高さ)の終わり、top=地表に残る部分の終わり、ret=本線が内側へ戻り始める所 */
 const KQ_PULL={end:1666, top:1915, ret:1800, tn:220};
-function mainOff(x){                          // 本線の線路中心の振れ(品川の前後で外側 ±13)
-  const st=STA_SG; if(!st) return 2.0;
-  const a=st.x-LOOP.h, b=KQ_PULL.ret;
-  const w=x<a?1-sstep((a-x)/LOOP.t):(x<=b?1:1-sstep((x-b)/KQ_PULL.tn));
-  return 2.0+LOOP.a*w;
+function mainOff(x){                          // 本線の線路中心の振れ(品川の前後で外側。LOOP.OFF)
+  return STA_SG?LOOP.out(x):2.0;
 }
 // --- ホームの範囲と外縁(桁幅の算出と停止位置の双方が参照する) ---
 const STOP_BACK=3;
@@ -875,7 +880,7 @@ function stopPosOf(st,dir){
   return (d>0 ? r[1]-STOP_BACK : r[0]+STOP_BACK) + adj;
 }
 // 駅種別ごとのホーム外縁[m](7章の PLT と同じ値。片方だけ変えないこと)
-const PLAT_EDGE={isl:3.50, hachi:3.00, side:8.10, quad:11.45, ctx:8.55, gnd:14.55};
+const PLAT_EDGE={isl:3.50, hachi:3.00, side:8.10, quad:14.15, ctx:8.55, gnd:14.55};
 const PLAT_EDGE_STA={};
 const platEdgeOf=st=>(PLAT_EDGE_STA[st.n]!==undefined?PLAT_EDGE_STA[st.n]:(PLAT_EDGE[st.t]||0));
 function platOuter(x){                     // その地点のホーム外縁(駅を外れれば0)
@@ -927,6 +932,10 @@ function cutHalf(x,sg){
 }
 const cutWallTop=x=>Math.max(CUT_W.TOP,railY(x)+2.1);
 const cutIn=(s,off,m)=>s>DECK_END&&s<CUT_END&&off>-(cutHalf(s,-1)+m)&&off<cutHalf(s,1)+m;
+/* 品川の地平区間:線路の床が地表とほぼ同じ高さ(レール面と地表の差が桁の高さより小さい)の範囲。ここにある現況の道路の面(旧駅前の車寄せなど)は、
+   新しい駅と線路の下になるので描かない(4章 cutTris) */
+const GRD_S=1290;
+const grdIn=(s,off)=>s>GRD_S&&s<=DECK_END&&Math.abs(off)<deckHalf(s)+0.1;
 const CUT_BB=(function(){const b=[1e9,-1e9,1e9,-1e9];
   for(let s=DECK_END;s<=CUT_END+1e-6;s+=2) for(const sg of[-1,1]){const f=frame(s,sg*(cutHalf(s,sg)+CUT_W.OUT));
     b[0]=Math.min(b[0],f.x);b[1]=Math.max(b[1],f.x);b[2]=Math.min(b[2],f.z);b[3]=Math.max(b[3],f.z);}
@@ -3264,11 +3273,11 @@ layTrack('本線上り-北',DECK_END,DOM.x1,zDown);layTrack('本線下り-北',D
 const LOOP_HALF=300;      // 内側の線の南の始まり(駅の中心から。分岐の先は trimTracks が縮める)
 {
   const cx=STA_SG.x, K=KOUKU[0], e=KQ_PULL.end;
-  CUR=K.VGa;layTrack('副本線西-品川(内側・引上線)',cx-LOOP_HALF,e,()=>-2.0);
-  CUR=K.VGn;layTrack('副本線東-品川(内側・引上線)',cx-LOOP_HALF,e,()=>2.0);
+  CUR=K.VGa;layTrack('副本線西-品川(内側・引上線)',cx-LOOP_HALF,e,s=>-LOOP.inn(s));
+  CUR=K.VGn;layTrack('副本線東-品川(内側・引上線)',cx-LOOP_HALF,e,s=>LOOP.inn(s));
 }
 { // 品川の横浜方(南)の両渡り(推定):本線どうしを 5次スムーズステップの S 字で結ぶ。副本線の分岐の外
-  const c0=STA_SG.x, xc=c0-LOOP.h-LOOP.t-44;
+  const c0=STA_SG.x, xc=LOOP.s0-44;
   let n=0;
   /* シーサス:分岐の曲線(半径 275m・傾き 1/10 まで=10番)+直線+曲線、全長 67.5m(京王の 2026-12 の作り直しと同じ形。以前は 50m の S字=半径 約108m で、
      柱間 25m ではトロリ線が線路から外れた)。副本線の分岐の先端の外に置く(位置は推定) */
@@ -3838,7 +3847,7 @@ const STD={
 };
 // ホームの並び [中心off, 半幅]。PLAT_EDGE(2b章)と同じ値(片方だけ変えないこと)
 const PLT_OF={isl:[[0,3.5]], hachi:[[0,3.0]], side:[[-5.85,2.25],[5.85,2.25]],
-              quad:[[-7.5,3.95],[7.5,3.95]], ctx:[[-6.05,2.5],[6.05,2.5]], gnd:[[0,3.0],[10.35,4.2]]};
+              quad:[[-8.85,5.30],[8.85,5.30]], ctx:[[-6.05,2.5],[6.05,2.5]], gnd:[[0,3.0],[10.35,4.2]]};
 // 駅ごとに型と違うホーム(2026-10-13 利用者指示:芦花公園の相対式ホームを2m ずつ広く。線路の側の縁 3.6 はそのまま、背面を外へ)
 const PLT_BY_STA={'芦花公園':[[-6.85,3.25],[6.85,3.25]]};
 const pltOf=st=>PLT_BY_STA[st.n]||PLT_OF[st.t];
@@ -3846,7 +3855,7 @@ const pltOf=st=>PLT_BY_STA[st.n]||PLT_OF[st.t];
 // 仙川の上りホーム(北の単式)を5m 広く(背面=北へ。掘割の北の擁壁も5m 北へ)
 // ホームドアの列(縁から0.12m内側=戸袋の厚さの半分)。仙川も縁の内側に置く(北の単式ホームの縁 6.15 にも)
 const DRS_OF={isl:[-3.38,3.38], hachi:[-2.88,2.88], side:[-3.72,3.72],
-              quad:[-3.67,3.67,-11.33,11.33], ctx:[-3.67,3.67,-8.43,8.43], gnd:[-2.88,2.88,6.27]};
+              quad:[-3.67,3.67,-14.03,14.03], ctx:[-3.67,3.67,-8.43,8.43], gnd:[-2.88,2.88,6.27]};
 /* 列車が停まらないホームの縁 [ホームの番号(PLT_OF の順), 縁(+1=北/-1=南)]。
    仙川の上りは北側の単式ホームを使う(利用者指示)。島式の北の縁も上りの線に面するが、列車は扉を開けない。
    その縁のホームドアは開かない柵として立て(PSD の noStop)、番線の案内(staTracks)にも数えない */
@@ -4597,9 +4606,9 @@ function bigRoof(S,st,y,colLines){
 function canopy(S,x0,x1,pc,hw,y,col,sh){
   const mg=S.mg, w=hw+0.35, yc=y+STD.CAN0, yr=y+STD.CAN1;
   const eL=s=>pc-w+(sh?sh[0](s):0), eR=s=>pc+w+(sh?sh[1](s):0), pm=s=>(eL(s)+eR(s))/2;
-  // 天井は、縁が動く区間だけ 2m ごとに分ける(登録簿の幅を実際の幅に合わせるため)
+  // 天井は、縁が動く区間だけ 0.6m ごとに分ける(登録簿の幅を実際の幅に合わせるため)
   const mv=s=>Math.abs(eL(s)-pc+w)+Math.abs(eR(s)-pc-w)>0.02; let a=x0;
-  while(a<x1-1e-6){ let b=x1; if(mv(a)) b=Math.min(x1,a+2); else for(let s=a;s<x1;s+=2) if(mv(s)){b=Math.max(a+0.01,s-2);break;}
+  while(a<x1-1e-6){ let b=x1; if(mv(a)) b=Math.min(x1,a+0.6); else for(let s=a;s<x1;s+=2) if(mv(s)){b=Math.max(a+0.01,s-2);break;}
     if(b<=a) b=Math.min(x1,a+2);
     mg.col(0xdedfda); hS(mg,SV,a,b,eL,eR,yc,false,{tag:'上屋'}); a=b; }
   mg.col(0x8d949b).loft(SV,x0,x1,s=>[[eL(s),yr-0.08],[pm(s),yr+0.12],[eR(s),yr-0.08]],{side:-1});
@@ -9701,7 +9710,8 @@ const PSD_BODY=0xc5c9cc, PSD_RIM=0xa9aeb3, PSD_KICK=0x4c5054, PSD_SEAM=0x8d9298,
 /* 列(s→off の関数 oF)の向き:線路の中心線の向きとの差[rad]=縁のずれの傾き。列が曲がる所(待避線がホームの端で曲がる駅。端で約11°)で、
    列に置く物(戸・戸袋の端の柱と状態灯・継ぎ目・号車の板・床の案内)をこの向きに合わせる(2026-12 利用者指摘:以前は線路の中心線の向きのままで、
    曲がる所の戸が段違いに並んでいた) */
-function rowYaw(s,oF){ return Math.atan((oF(s+0.25)-oF(s-0.25))/0.5); }
+function rowYaw(s,oF){ const a=frame(s-0.25,oF(s-0.25)), b=frame(s+0.25,oF(s+0.25)), c=frame(s,0).a, d=Math.atan2(b.z-a.z,b.x-a.x)-c;      // 曲線の外側では同じ s の差でも長さが伸びるので、実際の位置から測る
+  return Math.atan2(Math.sin(d),Math.cos(d)); }
 function psdFixed(S,a,b,off0,y,sh){
   const yp=y+1.1, oA=s=>off0+(sh?sh(s):0);
   // 面する線路に沿う:列が曲がる所(待避線がホームの端で曲がる駅)は線路に沿って掃引する(2026-10-13:分岐を駅へ寄せて曲がりが急になり、

@@ -429,15 +429,17 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
    2026-12 利用者指示「明大前と千歳烏山駅の本線と副本線の分岐地点を駅の中心から25m離して(緩やかに)」:この2駅は 146.5→171.5m(桜上水はそのまま) */
 {
   // 品川(島式2面4線。東京都の標準横断図:本線=外側・内側の2線は泉岳寺方で引上線になって車止めで終わる):
-  // ホームの幅 7.9m(推定)・本線から内側の線への分岐は南(横浜方)だけで、先端は駅の中心から 203m(推定)の2組
-  const RW = { QUAD: ['品川'], QUAD_W: 7.9, TIP: 203, TIP_TOL: 3, TURN_N: 2, EDGE: [1.40, 1.60], PSD_IN: 0.12,
+  // ホームの幅は 約5m〜12m(東京都の資料「ホーム幅員 約5m〜12m」)=端の最小と中ほどの最大を見る・本線から内側の線への分岐は南(横浜方)だけで、先端は駅の中心から 203m(推定)の2組
+  const RW = { QUAD: ['品川'], QUAD_W: { MIN: [4.8, 5.8], MAX: [10, 12.2] }, TIP: 203, TIP_TOL: 3, TURN_N: 2, EDGE: [1.40, 1.60], PSD_IN: 0.12,
     PSD_ANG: 0.5, PSD_END: 0.02 };     // 曲がる所の戸:向きの差[°]・両端の列からのずれ[m](2026-12)
-  let bW = null;
+  let bW = null, wTxt = '';
   for (const n of RW.QUAD) {
     const st = X.STA.find((z) => z.n === n), L = X.PLATS.filter((q) => Math.abs((q.x0 + q.x1) / 2 - st.x) < 60);
-    if (L.length !== 2 || L.some((q) => Math.abs(2 * q.hw - RW.QUAD_W) > 0.01)) { bW = n + ' ' + L.map((q) => (2 * q.hw).toFixed(2)).join('/'); break; }
+    const W = L.map((q) => { let a = 99, b = 0; for (let s = q.x0; s <= q.x1; s += 1) { const w = q.edge(s, 1) - q.edge(s, -1); a = Math.min(a, w); b = Math.max(b, w); } return [a, b]; });
+    wTxt = W.map((q) => q.map((v) => v.toFixed(1)).join('〜')).join(' / ') + 'm';
+    if (L.length !== 2 || W.some((q) => q[0] < RW.QUAD_W.MIN[0] || q[0] > RW.QUAD_W.MIN[1] || q[1] < RW.QUAD_W.MAX[0] || q[1] > RW.QUAD_W.MAX[1])) { bW = n + ' ' + wTxt; break; }
   }
-  ok('2面4線のホームの幅', bW === null, RW.QUAD_W + 'm', bW || '一致');
+  ok('2面4線のホームの幅(端〜中ほど)', bW === null, '最小 ' + RW.QUAD_W.MIN.join('〜') + '・最大 ' + RW.QUAD_W.MAX.join('〜') + 'm', bW || wTxt);
   let bT = null, nT = 0;
   for (const n of RW.QUAD) {
     const st = X.STA.find((z) => z.n === n);
