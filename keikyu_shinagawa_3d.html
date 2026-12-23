@@ -5516,6 +5516,9 @@ const onExpy=(x,z)=>EXPY.deck.some(D=>polyDist(D.P,x,z)<0);
 // 地物のラベル(位置は RAW.lm の緯度経度を線路の座標へ写したもの)
 tag('国道15号(第一京浜)',LM.r15.s,20,LM.r15.off,1);
 tag('JR品川駅',LM.jr.s,26,LM.jr.off);
+tag('JR 北口の駅ビル(計画)',1480,66,95);
+tag('北口駅前広場(計画)',1570,24,95);
+tag('環状第4号線(計画)',1777,30,-30);
 tag('八ツ山橋(道路橋)',LM.yatsu.s,20,LM.yatsu.off,1);
 tag('新八ツ山橋',LM.shinYatsu.s,20,LM.shinYatsu.off,1);
 tag('目黒川',LM.meguro.s,16,LM.meguro.off);
@@ -5545,6 +5548,25 @@ const keepHw=(q,u,n)=>typeof q.hw==='function'?q.hw(clamp(u,q.u0,q.u1),n):q.hw;
 if(!PLL){
 for(const gq of XINGS) keepBand(gq[1],5.5,120); // 旧踏切位置の高架下通り抜け道路
 }
+/* ---- JR 品川駅の北口(2026-12-24 利用者指摘「北口の広場や駅ビルがない」)---- 座標は [s, off]、高さは標高 TP。
+   図(線の座標から):交通広場 T(補助第334号線。公表 約7,000m2・嵩上式=線路の上の人工地盤)と取付道路(幅 11.5m)・環状第4号線の両縁 = 東京都パンフレット p.4。
+     歩行者広場 P(北口歩行者広場。公表 約3,800m2)・駅ビルの区画・西への通路(幅 4m)= 港区「品川駅周辺地区の街づくり」の図(縮尺 0.572m/画素。±5m)
+   公表:駅ビルは地上10階・建築面積 約11,020m2・最高 約58m(JR 東日本。軒高は資料により 53〜55m)。広場と改札は2階、環状第4号線は3階の高さ
+   推定:2階=TP12.3(線路の上の桁下 6m 以上から)・3階=TP19.8・駅ビルの外形と段・外装・環状第4号線の両端の下り方・橋脚・広場の車路と上屋・木 */
+const NK={T:[[1616,78.4],[1616,73.5],[1602,66.4],[1590,59.7],[1524,53.5],[1539,180],[1545,180.6],[1538,129.9],[1590,138.6],[1597,140],[1610,91.4],[1616,88]],
+  P:[[1622,23],[1622,75],[1616,73.5],[1602,66.4],[1590,59.7],[1524,53.5],[1520,24]], Y2:12.3, Y3:19.8, SL:1.3,
+  R:[[1616,73.5,88],[1624,76,85.7],[1641,71.9,82],[1661,71,81.5],[1690,73.3,83.2],[1720,75.5,85.7],[1748,77.7,87.6],[1762,74,93]],                 // 取付道路 [s, 西の縁, 東の縁]
+  B:[[1519,24],[1524,53.5],[1535.5,150],[1438,150],[1438,24]], B2:[[1489,55],[1489,140],[1442,140],[1442,55]], H1:38.3, H2:58.9, TOP:61.7,             // 駅ビル:2〜6階・7〜10階(下がった形)・最高の高さ
+  C:{o0:-205,o1:440,S:[[-205,1766],[-140,1765],[0,1760],[100,1763],[166,1763],[218,1759],[262,1753],[300,1753],[340,1757],[400,1749],[440,1745]],N:[[-205,1794],[-140,1790],[0,1787],[100,1794],[168,1794],[221,1789],[270,1783],[300,1777],[340,1781],[400,1773],[440,1769]],flat:[-120,118]},   // 環状第4号線 [off, s] の両縁(東 300m から先は、いまある幅 約30m の道路の上へ下りる。勾配は推定)
+  L:{s:1551,hw:2,o0:-19.5,o1:24}, piers:[], ppl:[], mesh:null};
+NK.lin=(A,v)=>{ if(v<=A[0][0]) return A[0][1]; for(let i=1;i<A.length;i++) if(v<=A[i][0]) return A[i-1][1]+(A[i][1]-A[i-1][1])*(v-A[i-1][0])/(A[i][0]-A[i-1][0]); return A[A.length-1][1]; };
+NK.c4=off=>{ const C=NK.C, g=o=>{const f=frame((NK.lin(C.S,o)+NK.lin(C.N,o))/2,o);return terH(f.x,f.z)+0.12;}, y=NK.Y3-Y_TP;                                // 環状第4号線の路面の高さ
+  return off<C.flat[0]?y+(g(C.o0)-y)*(C.flat[0]-off)/(C.flat[0]-C.o0):off>C.flat[1]?y+(g(C.o1)-y)*(off-C.flat[1])/(C.o1-C.flat[1]):y; };
+NK.rd=s=>{ const u=clamp((s-1622)/(1758-1622),0,1); return NK.Y2-Y_TP+(NK.Y3-NK.Y2)*u; };                                                                 // 取付道路の路面の高さ
+NK.inC4=(s,o,r)=>o>NK.C.o0-r&&o<NK.C.o1+r&&s>NK.lin(NK.C.S,o)-r&&s<NK.lin(NK.C.N,o)+r;
+NK.inR=(s,o,r)=>s>1616-r&&s<1762+r&&o>NK.lin(NK.R.map(q=>[q[0],q[1]]),s)-r&&o<NK.lin(NK.R.map(q=>[q[0],q[2]]),s)+r;
+NK.inside=(s,o,r)=>polyDist(NK.T,s,o)<r||polyDist(NK.P,s,o)<r||polyDist(NK.B,s,o)<r||NK.inR(s,o,r)||NK.inC4(s,o,r);
+KEEP.push({k:'f', fn:NK.inside});
 // 品川の東西自由通路(延伸)・西口駅前広場デッキ(7章 SG_DECK)と重なる所には建物・木を置かない(国土地理院の建物は現況。推定の計画に合わせて外す)
 for(const d of SG_DECK) KEEP.push({k:'f', fn:d.inside});
 keepRect((600+MNT.end)/2,(MNT.end-600)/2+1,-11.6,4.4);       // 北品川の保守線の床版の下(2b章 MNT)
@@ -6137,10 +6159,12 @@ if(PLB){
       let best=null; for(let i=0;i<P.length;i++){ const a=P[i],c=P[(i+1)%P.length],l=Math.hypot(c[0]-a[0],c[1]-a[1]); if(l<0.5) continue; const ux=(c[0]-a[0])/l,uz=(c[1]-a[1])/l; let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
         for(const p of P){const u=p[0]*ux+p[1]*uz,v=-p[0]*uz+p[1]*ux;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);} const ar=(u1-u0)*(v1-v0); if(!best||ar<best.ar) best={ar:ar,ux:ux,uz:uz,w:u1-u0,d:v1-v0,uc:(u0+u1)/2,vc:(v0+v1)/2}; }
       const ox=best.uc*best.ux-best.vc*best.uz, oz=best.uc*best.uz+best.vc*best.ux, r=Math.hypot(best.w,best.d)/2, seed=Math.abs(Math.round(cx*3.1+cz*7.7))%997, pp=0.6, fh=clamp((h-pp-FS_G0[o.fs])/st,2.9,6);
-      let c=CH.get(key); if(!c){c={B:[],bx:[1e9,-1e9,1e9,-1e9,-1e9,1e9],plan:true}; CH.set(key,c);}
+      let c=CH.get(key); if(!c){c={B:[],bx:[1e9,-1e9,1e9,-1e9,-1e9,1e9],plan:!o.keep}; CH.set(key,c);}
       const e={P:P,h:h,l2:null,cx:cx,cz:cz,ox:ox,oz:oz,w:best.w,d:best.d,a:Math.atan2(best.uz,best.ux),ux:best.ux,uz:best.uz,hex:o.hex,wt:o.wt,seed:seed,fs:o.fs,stc:1,st:Math.min(st,60),use:o.wt===1?3:4,fh:fh,pp:pp,
         gable:false,rh:0,eave:h,roofHex:null,roofFlat:0xc6c9c8,base:base,big:true,wfl:(b,WL)=>{ for(const w of WL){ w.road=false; w.fl=0; } }};
       c.B.push(e); PLAN.b.push({n:n,P:P,base:base,h:h,st:st}); c.bx[0]=Math.min(c.bx[0],ox-r);c.bx[1]=Math.max(c.bx[1],ox+r);c.bx[2]=Math.min(c.bx[2],oz-r);c.bx[3]=Math.max(c.bx[3],oz+r);c.bx[4]=Math.max(c.bx[4],base+h);c.bx[5]=Math.min(c.bx[5],base); };
+    // JR の北口の駅ビル(NK。いつも出す)。床は線路の上(2階の下端)から。白い枠と木目の縦格子の外装は 8a-6b
+    for(const [n,P,a,b,st] of[['駅ビル 2〜6階',NK.B,NK.Y2-NK.SL,NK.H1,5],['駅ビル 7〜10階',NK.B2,NK.H1,NK.H2,4]]) add('N北口',n,P.map(q=>{const f=frame(q[0],q[1]);return [f.x,f.z];}),a-Y_TP,b-a,st,{fs:7,wt:2,hex:0xd9d3c6,keep:true});
     for(const k in PLAN.SITES){ const S=PLAN.SITES[k], y0=S.tp-Y_TP; S.b.forEach((b,i)=>{ const g=Math.min(terMin(b.P),y0), hi=b.h>60; add('P西口',k+(hi?'':' 低層部'),b.P,g,y0+b.h-g,b.st,k==='D'?{fs:3,wt:1,hex:0xd9d5cb}:{fs:hi?7:3,wt:2,hex:hi?[0xc2cad0,0xcdd2d4,0xb9c4cc][(k.charCodeAt(0)+i)%3]:0xcfcbc1}); }); }
     for(const q of PLAN.ST){ const P=[]; for(const [a,b,o] of[[q[1],q[2],q[3]],[q[2],q[1],q[4]]]){ const n=Math.max(1,Math.round(Math.abs(b-a)/25)); for(let i=0;i<=n;i++){const f=frame(a+(b-a)*i/n,o); P.push([f.x,f.z]);} }
       const g=q[5]===null?terMin(P):q[5]-Y_TP; add('P駅',q[0],P,g,q[6]-Y_TP+(q[5]===null?4:0)-g,q[7],{fs:q[6]>45?7:3,wt:2,hex:q[6]>45?0xbfcad2:0xd2cec4}); }
@@ -6821,7 +6845,8 @@ if(GSR&&JRL.length){
     CP.flush(MP,'JRのホーム',0,{cast:true}); }
   /* ---- 8a-4 電車線 ---- */
   { const CO=jrChunks(), W=new Map(), GR=0x8d959b, PO=[], OH={STEP:45,CW:5.0,MW:5.9,BEAM:7.0,GAP:4.9,MAX:27};
-    const block=(x,z)=>inR(DECK,x,z)||BRG.some(B=>{ if(x<B.bb[0]||x>B.bb[1]||z<B.bb[2]||z>B.bb[3]) return false; const q=BRG_K.uv(B,x,z); return q[0]>-8&&q[0]<B.L+8&&Math.abs(q[1])<B.w/2+4;})||inKQ(x,z,3);
+    const inNK=(x,z,r)=>{const q=prjXY(x,z); return q.s>1430&&q.s<1800&&NK.inside(q.s,q.off,r);};
+    const block=(x,z)=>inR(DECK,x,z)||inNK(x,z,1.5)||BRG.some(B=>{ if(x<B.bb[0]||x>B.bb[1]||z<B.bb[2]||z>B.bb[3]) return false; const q=BRG_K.uv(B,x,z); return q[0]>-8&&q[0]<B.L+8&&Math.abs(q[1])<B.w/2+4;})||inKQ(x,z,3);
     axis(OH.STEP,(x,z,tx,tz)=>{ const X=jrCross(x,z,tx,tz,190).filter(q=>!q.b); if(!X.length) return; const at=u=>[x-tz*u,z+tx*u];
       let i=0; while(i<X.length){                                             // 柱を立てられるすき間(4.9m 以上)で区切り、27m までまとめる
         let j=i; while(j+1<X.length&&X[j+1].u-X[j].u<OH.GAP) j++;
@@ -6843,7 +6868,7 @@ if(GSR&&JRL.length){
     // 電線:線路ごと。ちょう架線は支持点の間でたるむ。道路橋・京急の下はトロリ線を下げてちょう架線を寄せる
     const LS=new Map(), put=(x0,y0,z0,x1,y1,z1)=>{const k=Math.floor(x0/JR_CH)+','+Math.floor(z0/JR_CH); let a=LS.get(k); if(!a){a=[];LS.set(k,a);} a.push(x0,y0,z0,x1,y1,z1);};
     for(const L of JRL){ const w=(W.get(L.id)||[]).sort((a,b)=>a-b); if(w.length<1&&L.s[L.n-1]<60) continue;
-      const cut=L.x.map((x,i)=>{ const z=L.z[i]; if(inKQ(x,z,1)) return 0; for(const B of BRG){ if(x<B.bb[0]||x>B.bb[1]||z<B.bb[2]||z>B.bb[3]) continue; const q=BRG_K.uv(B,x,z); if(q[0]>-6&&q[0]<B.L+6&&Math.abs(q[1])<B.w/2+1) return 1; } return 0; });
+      const cut=L.x.map((x,i)=>{ const z=L.z[i]; if(inKQ(x,z,1)) return 0; for(const B of BRG){ if(x<B.bb[0]||x>B.bb[1]||z<B.bb[2]||z>B.bb[3]) continue; const q=BRG_K.uv(B,x,z); if(q[0]>-6&&q[0]<B.L+6&&Math.abs(q[1])<B.w/2+1) return 1; } return inNK(x,z,3)?1:0; });
       const low=cut.map((_,i)=>{let m=0; for(let k=-6;k<=6;k++) if(cut[i+k]) m=Math.max(m,1-Math.max(0,Math.abs(k)-1)/5); return m;});
       let j=0; const hy=i=>{ const s=L.s[i]; while(j<w.length&&w[j]<s) j++; const a=j>0?w[j-1]:s-22, b=j<w.length?w[j]:s+22, t=clamp((s-a)/Math.max(1,b-a),0,1), sag=0.55*4*t*(1-t), y=L.y[i]+JR_RAIL_TOP;
         const c=y+OH.CW-0.85*low[i]; return [c,Math.max(c+0.08,y+OH.MW-sag-1.62*low[i])]; };
@@ -6879,13 +6904,68 @@ if(GSR&&JRL.length){
     const clipKQ=R=>R.map(p=>{const q=prjXY(p[0],p[1]); if(q.s<DOM.x0||q.s>DOM.x1) return p; const lim=deckHalf(q.s)+0.5; if(Math.abs(q.off)>=lim) return p; const f=frame(q.s,(q.off<0?-1:1)*lim); return [f.x,f.z];});
     for(const R0 of GSR.roofs){ const R=clipKQ(R0), cx=R.reduce((s,p)=>s+p[0],0)/R.length, cz=R.reduce((s,p)=>s+p[1],0)/R.length, n=jrAt(cx,cz,16);
       let y=n?n.y+JR_RAIL_TOP+JPL.H+3.15:gMin(R)+4.3; slab(R,y,y+0.28,0xa4abb0,[[0,1,0x858d94]]); }                                       // ホームの上屋(下の線路のホームの高さ+3.15m)
-    for(const [R0,h] of GSR.decks){ const R=clipKQ(R0), q=bbP(R), a=Math.abs(terArea(R)); let g=gMin(R); for(const L of JRL) for(let i=0;i<L.n;i+=3) if(L.x[i]>q.bb[0]&&L.x[i]<q.bb[1]&&L.z[i]>q.bb[2]&&L.z[i]<q.bb[3]&&inside(R,L.x[i],L.z[i])) g=Math.max(g,L.y[i]);
+    /* 今の JR 品川駅の駅舎(2026-12-24):PLATEAU 2025年度の足跡と高さ。中央の改札・商業施設の棟(約5,900m2・18.8m)と東の棟(約1,800m2・22.9m)は
+       国土地理院の「線路上空の建物」に無かったので足し、もとからある2つは高さだけ PLATEAU の値(21.7m・19.6m)にする(以前はどれも約10m) */
+    const JDK=[[[[-171.4,-1328.9],[-162.8,-1328.8],[-162.5,-1347.6],[-179.5,-1348.0],[-179.1,-1366.3],[-211.4,-1355.7],[-209.2,-1316.8],[-171.6,-1317.8]],22.9],[[[-162.7,-1314.9],[-162.8,-1328.6],[-171.3,-1328.7],[-171.5,-1317.6],[-204.5,-1316.7],[-204.7,-1311.9],[-203.0,-1311.8],[-202.5,-1300.1],[-201.3,-1269.5],[-200.6,-1250.5],[-198.9,-1250.5],[-198.5,-1269.5],[-197.8,-1300.3],[-196.9,-1300.3],[-196.9,-1298.2],[-193.0,-1298.3],[-193.3,-1279.8],[-194.1,-1279.8],[-194.2,-1269.3],[-194.3,-1250.7],[-191.0,-1250.8],[-191.3,-1260.7],[-186.7,-1260.9],[-186.3,-1245.2],[-194.4,-1245.0],[-197.3,-1181.2],[-190.9,-1180.7],[-185.6,-1227.5],[-184.4,-1227.6],[-181.7,-1269.0],[-181.0,-1279.6],[-182.1,-1279.7],[-181.5,-1298.6],[-174.5,-1298.8],[-174.8,-1289.5],[-175.5,-1269.8],[-178.2,-1231.8],[-172.7,-1231.0],[-167.1,-1264.9],[-164.5,-1289.1],[-163.5,-1299.7],[-163.3,-1306.2],[-157.4,-1307.1],[-160.9,-1268.7],[-158.0,-1268.6],[-151.1,-1308.2],[-149.8,-1308.4],[-148.2,-1316.8],[-149.4,-1316.7],[-148.9,-1339.1],[-148.1,-1373.9],[-136.8,-1373.8],[-132.7,-1396.8],[-161.7,-1397.2],[-161.4,-1405.0],[-163.2,-1404.9],[-163.9,-1397.6],[-166.1,-1397.7],[-169.2,-1397.4],[-168.7,-1404.5],[-171.1,-1404.4],[-171.7,-1396.2],[-178.2,-1395.2],[-177.7,-1404.0],[-181.2,-1403.8],[-181.8,-1394.4],[-187.6,-1394.8],[-186.8,-1403.4],[-191.3,-1403.2],[-191.7,-1390.8],[-196.5,-1389.3],[-196.5,-1402.8],[-215.0,-1401.7],[-212.6,-1355.5],[-177.1,-1367.3],[-176.9,-1371.3],[-173.3,-1372.6],[-161.8,-1374.0],[-156.5,-1374.0],[-157.2,-1315.6]],18.8]].concat(GSR.decks.map(d=>{ const q=d[0].map(p=>prjXY(p[0],p[1])), s0=Math.min(...q.map(v=>v.s)), o0=Math.min(...q.map(v=>v.off)); return s0>1340&&s0<1390&&o0<40?[d[0],21.7]:s0>1280&&s0<1320&&o0>120?[d[0],19.6]:d; }));
+    JRS.decks=JDK;
+    for(const [R0,h] of JDK){ const R=clipKQ(R0), q=bbP(R), a=Math.abs(terArea(R)); let g=gMin(R); for(const L of JRL) for(let i=0;i<L.n;i+=3) if(L.x[i]>q.bb[0]&&L.x[i]<q.bb[1]&&L.z[i]>q.bb[2]&&L.z[i]<q.bb[3]&&inside(R,L.x[i],L.z[i])) g=Math.max(g,L.y[i]);
       const y0=g+JR_RAIL_TOP+6.3, y1=y0+Math.max(3.6,h-6.4), big=a>500;                                                                // 線路上空の建物(自由通路・駅ビル)
-      slab(R,y0,y1,0xb3b8ba,[[0,0.26,0xd5d8d8],[0.26,0.78,0x54707f],[0.78,1,0xe2e4e3]]);
+      { const nf=Math.max(1,Math.round((y1-y0)/4.6)), sd=[]; for(let k=0;k<nf;k++) sd.push([(k+0.02)/nf,(k+0.30)/nf,0xd5d8d8],[(k+0.30)/nf,(k+0.80)/nf,0x54707f],[(k+0.80)/nf,(k+1.02)/nf,0xe2e4e3]);      // 階ごとに 腰壁・窓・梁
+        slab(R,y0,y1,0xb3b8ba,sd.length>3?sd:[[0,0.26,0xd5d8d8],[0.26,0.78,0x54707f],[0.78,1,0xe2e4e3]]); }
       if(big){ for(let k=0;k<R.length;k++){ const a=R[k], b=R[(k+1)%R.length], l=Math.hypot(b[0]-a[0],b[1]-a[1]); if(l<1) continue; jrBox(B,(a[0]+b[0])/2,(a[1]+b[1])/2,(b[0]-a[0])/l,(b[1]-a[1])/l,l/2,0.15,y1,y1+0.9,0xd9dbda); }   // 屋上の立ち上がりと設備
         const rn=(i,j)=>{const x=Math.sin(i*127.1+j*311.7)*43758.5453;return x-Math.floor(x);};
         for(let i=Math.floor(q.bb[0]/11);i*11<q.bb[1];i++)for(let j=Math.floor(q.bb[2]/11);j*11<q.bb[3];j++){ const x=i*11+3*rn(i,j), z=j*11+3*rn(j,i); if(polyDist(R,x,z)>-4) continue; const r=rn(i+9,j+4);
           if(r<0.45) jrBox(B,x,z,0.94,0.34,1.9,1.1,y1,y1+1.7,0xc6cacc); else if(r<0.62){ jrBox(B,x,z,0.94,0.34,3.2,1.5,y1,y1+0.5,0x7fa3b4); } else if(r<0.72) jrBox(B,x,z,0.94,0.34,2.6,2.2,y1,y1+3.0,0xcfd1cf); } } }
+    /* ---- 8a-6b 北口(NK)---- 交通広場と歩行者広場の人工地盤・取付道路・環状第4号線・西への通路・駅ビルの屋上と外装 */
+    { const W=(s,o)=>{const f=frame(s,o);return [f.x,f.z];}, y2=NK.Y2-Y_TP, den=P=>{const R=[]; P.forEach((a,i)=>{const b=P[(i+1)%P.length], n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/12)); for(let k=0;k<n;k++) R.push(W(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n));}); return R;};
+      const face=[[0,1,0xc4c7c6]], bar=(a,b,hw,y0,y1,hex,bot)=>{ const p=W(a[0],a[1]), q=W(b[0],b[1]), l=Math.hypot(q[0]-p[0],q[1]-p[1])||1; jrBox(B,(p[0]+q[0])/2,(p[1]+q[1])/2,(q[0]-p[0])/l,(q[1]-p[1])/l,l/2,hw,y0,y1,hex,bot); };
+      slab(den(NK.T),y2-NK.SL,y2,0x6d7277,face); slab(den(NK.P),y2-NK.SL,y2+0.15,0xd8d2c5,face); slab(den(NK.B),y2-NK.SL-0.5,y2-NK.SL+0.02,0xb9bdbf,[[0,1,0xb4b8b8]]);
+      // 橋脚:線路のすき間(中心から 2.4m 以上)に、縁から 1.2m 内。約14m おき
+      const pier=(s,o,y1,r)=>{ const p=W(s,o); if(jrDist(p[0],p[1])<2.4+(r||0)||inKQ(p[0],p[1],1.2)||roadHit(p[0],p[1],0.6)) return false; const f=frame(s,o), g=terH(p[0],p[1]); jrBox(B,p[0],p[1],Math.cos(f.a),Math.sin(f.a),0.55,0.55,g-0.3,y1,0xb7bab8); NK.piers.push([p[0],p[1],y1]); return true; };
+      for(let s=1444;s<1622;s+=14){ let last=-99; for(let o=25.5;o<180;o+=0.5) if(o-last>=9&&(polyDist(NK.T,s,o)<-1.2||polyDist(NK.P,s,o)<-1.2||polyDist(NK.B,s,o)<-1.2)&&pier(s,o,y2-NK.SL)) last=o; }
+      // 取付道路と環状第4号線:横断の両縁 [a,b] と高さの列を帯にする。路面・歩道・下面・桁の側面・壁高欄・区画線
+      const ribbon=(Q,sw,lanes)=>{ const V=(q,t,h)=>{const a=W(q.a[0],q.a[1]),b=W(q.b[0],q.b[1]);return [a[0]+(b[0]-a[0])*t,q.y+h,a[1]+(b[1]-a[1])*t];};
+        for(let i=0;i<Q.length-1;i++){ const p=Q[i], q=Q[i+1], wd=Math.hypot(p.a[0]-p.b[0],p.a[1]-p.b[1]), k=sw/wd, st=(t0,t1,h,hex)=>jrQuad(B,V(p,t0,h),V(q,t0,h),V(q,t1,h),V(p,t1,h),[0,h<-0.5?-1:1,0],hex), d=Math.max(-NK.SL-0.3,Math.min(0,(p.g===undefined?-99:p.g)-p.y));
+          st(k,1-k,0,0x676c71); st(0,k,0.16,0xc3c0b7); st(1-k,1,0.16,0xc3c0b7); st(0,1,-NK.SL-0.3,0x9ea3a4);
+          for(const m of lanes) if(m[1]||i%2===0) st(m[0]-0.10/wd,m[0]+0.10/wd,0.012,m[2]||0xe9e9e4);
+          for(const t of[0,1]){ const A=W(p.a[0],p.a[1]), C=W(p.b[0],p.b[1]), l=Math.hypot(C[0]-A[0],C[1]-A[1])||1, n=[(C[0]-A[0])/l*(t?1:-1),0,(C[1]-A[1])/l*(t?1:-1)], t2=t?1-0.25/wd:0.25/wd;
+            jrQuad(B,V(p,t,-NK.SL-0.3),V(q,t,-NK.SL-0.3),V(q,t,1.05),V(p,t,1.05),n,0xc9ccca); jrQuad(B,V(p,t2,0.1),V(q,t2,0.1),V(q,t2,1.05),V(p,t2,1.05),[-n[0],0,-n[2]],0xbfc2c0); jrQuad(B,V(p,t,1.05),V(q,t,1.05),V(q,t2,1.05),V(p,t2,1.05),[0,1,0],0xd4d6d4); } } };
+      const Q=[]; for(let s=1616;s<=1762;s+=4) Q.push({a:[s,NK.lin(NK.R.map(q=>[q[0],q[1]]),s)],b:[s,NK.lin(NK.R.map(q=>[q[0],q[2]]),s)],y:NK.rd(s)}); ribbon(Q,2.2,[[0.5,0]]);
+      for(let s=1628;s<1755;s+=15) for(const d of[0,1,-1,2,-2,3,-3,4,-4]) if(pier(s,(NK.lin(NK.R.map(q=>[q[0],q[1]]),s)+NK.lin(NK.R.map(q=>[q[0],q[2]]),s))/2+d,NK.rd(s)-NK.SL-0.3)) break;
+      const Q4=[]; for(let o=NK.C.o0;o<=NK.C.o1;o+=5) Q4.push({a:[NK.lin(NK.C.S,o),o],b:[NK.lin(NK.C.N,o),o],y:NK.c4(o)}); ribbon(Q4,3.2,[[0.31,0],[0.5,1,0xd9b13a],[0.69,0]]);
+      for(let o=NK.C.o0+15;o<NK.C.o1-15;o+=16) for(const t of[0.12,0.5,0.88]) for(const d of[0,1,-1,2,-2,3,-3,4,-4,5,-5]){ const s=NK.lin(NK.C.S,o+d)*(1-t)+NK.lin(NK.C.N,o+d)*t, p=W(s,o+d), y=NK.c4(o+d)-NK.SL-0.3; if(y-terH(p[0],p[1])<2.5) break; if(pier(s,o+d,y,0.2)) break; }
+      // 広場の縁:ガラスの柵。取付道路・駅ビル・歩行者広場との境は除く
+      const G={P:[],N:[],I:[],C:[]}, rail=(a,b,y)=>{ const n=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/3)); for(let k=0;k<n;k++){ const p=W(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n), q=W(a[0]+(b[0]-a[0])*(k+1)/n,a[1]+(b[1]-a[1])*(k+1)/n), l=Math.hypot(q[0]-p[0],q[1]-p[1])||1;
+          jrQuad(G,[p[0],y,p[1]],[q[0],y,q[1]],[q[0],y+1.2,q[1]],[p[0],y+1.2,p[1]],[(q[1]-p[1])/l,0,-(q[0]-p[0])/l],0xffffff); jrBox(B,p[0],p[1],1,0,0.04,0.04,y,y+1.24,0x8f979b); } };
+      for(const [a,b] of[[[1545,180.6],[1538,129.9]],[[1538,129.9],[1590,138.6]],[[1590,138.6],[1597,140]],[[1597,140],[1610,91.4]],[[1610,91.4],[1616,88]],[[1622,23],[1622,75]],[[1553.2,23.2],[1622,23]],[[1520,24],[1548.8,23.8]]]) rail(a,b,y2+0.15);
+      // 車路:縁の歩道(幅 4.5m)・中央の島(待機場)・白線
+      const walk=(a,b,hw)=>bar(a,b,hw,y2,y2+0.16,0xd8d2c5); walk([1526.8,58],[1536,129],2.4); walk([1541,132.8],[1590,141-4.6],2.3); walk([1595,137],[1608,92.5],2.3); walk([1532.5,131],[1541,178.5],3.0); walk([1527,56.3],[1589,62.2],2.3);
+      for(let k=0;k<3;k++) bar([1551+k*13,82],[1556+k*13,117],1.6,y2,y2+0.18,0xbfc4bd);                                                     // 待機の列の間の島
+      for(let k=0;k<4;k++) for(let j=0;j<6;j++) bar([1545+k*13,82+j*6.2],[1545.5+k*13,85+j*6.2],0.08,y2+0.01,y2+0.02,0xe9e9e4);
+      const roof=(a,b,hw)=>{ bar(a,b,hw,y2+3.0,y2+3.18,0xeceeed,true); const n=Math.max(2,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/7)); for(let k=0;k<=n;k++){ const p=W(a[0]+(b[0]-a[0])*(k+0.15)/(n+0.3),a[1]+(b[1]-a[1])*(k+0.15)/(n+0.3)); jrBox(B,p[0],p[1],1,0,0.08,0.08,y2+0.1,y2+3.02,0x9aa2a6); } };      // 歩道の上屋
+      roof([1529,64],[1534.5,124],2.0); roof([1545,134],[1586,140-4.6],1.8); roof([1530,57],[1586,62],2.0);
+      // バス・タクシー(止まっている。模式)
+      const car=(s,o,a,L,w,h,hex,win)=>{ const p=W(s,o), f=frame(s,o), t=f.a+a, c=Math.cos(t), d=Math.sin(t); jrBox(B,p[0],p[1],c,d,L/2,w/2,y2+0.35,y2+h*0.5,hex); jrBox(B,p[0],p[1],c,d,L/2*(win?0.99:0.55),w/2*0.97,y2+h*0.5,y2+h*0.88,0x20282d); jrBox(B,p[0],p[1],c,d,L/2*(win?1:0.52),w/2,y2+h*0.88,y2+h,hex); for(const u of[-0.32,0.32]) jrBox(B,p[0]+c*L*u,p[1]+d*L*u,c,d,0.42,w/2*0.98,y2+0.02,y2+0.72,0x17191b); };
+      for(const [s,o,a,hex] of[[1532.8+5,78,1.44,0xf2f3f1],[1534.3+5,96,1.44,0x2f5f9e],[1557,128,0.17,0xf2f3f1],[1573,130.6,0.17,0xb8322c],[1544.5,100,1.44,0xf2f3f1]]) car(s,o,a,12,2.5,3.3,hex,true);
+      for(let k=0;k<5;k++) car(1571.5,84+k*6.5,1.5,4.6,1.75,1.5,[0x1c1f22,0xe7c33a,0x1c1f22,0x2b5a3c,0xe9eaea][k],false);
+      // 歩行者広場:植え込みと木・ベンチ・舗装の帯・照明
+      for(let k=0;k<9;k++) bar([1526+k*11,26.5],[1526+k*11,NK.lin([[1520,52],[1590,58],[1622,72]],1526+k*11)-1.5],0.25,y2+0.15,y2+0.165,0xb9b1a0);
+      const tree=(s,o)=>{ const p=W(s,o); jrBox(B,p[0],p[1],0.94,0.34,1.6,1.6,y2+0.15,y2+0.65,0xb3a78f); jrBox(B,p[0],p[1],0.94,0.34,1.4,1.4,y2+0.6,y2+0.8,0x5d7f45); jrBox(B,p[0],p[1],1,0,0.11,0.11,y2+0.6,y2+3.2,0x6a4f3a);
+        const RG=[[2.7,0.7],[3.5,1.75],[4.7,2.05],[5.8,1.5],[6.5,0.45]], v=(q,a)=>[p[0]+q[1]*Math.cos(a),y2+q[0],p[1]+q[1]*Math.sin(a)];       // 樹冠:丸みのある5段の輪
+        for(let r=0;r<4;r++) for(let i=0;i<7;i++){ const a0=i*0.8976+s, a1=a0+0.8976, m=(a0+a1)/2, u=(RG[r][1]-RG[r+1][1])/(RG[r+1][0]-RG[r][0]); jrQuad(B,v(RG[r],a0),v(RG[r],a1),v(RG[r+1],a1),v(RG[r+1],a0),[Math.cos(m),u,Math.sin(m)].map(q=>q/Math.hypot(1,u)),[0x4a7a3b,0x548540,0x5f9349,0x6a9d52][r]); } };
+      for(const [s,o] of[[1532,33],[1532,45],[1546,38],[1562,31],[1562,45],[1578,38],[1592,32],[1592,48],[1607,40],[1613,56],[1614,28]]){ tree(s,o); bar([s-1.5,o+3],[s+1.5,o+3],0.25,y2+0.55,y2+0.63,0x9a6f45); bar([s-1.4,o+3],[s+1.4,o+3],0.12,y2+0.15,y2+0.55,0x70777b); }
+      // 西口デッキへの通路(京急の線路の上。幅 4m)
+      bar([NK.L.s,NK.L.o0],[NK.L.s,NK.L.o1],NK.L.hw,y2-0.55,y2+0.15,0xc9ccca,true); for(const d of[-1.95,1.95]) rail([NK.L.s+d,NK.L.o0],[NK.L.s+d,NK.L.o1],y2+0.15);
+      bar([NK.L.s,NK.L.o0],[NK.L.s,NK.L.o1],NK.L.hw+0.4,y2+3.1,y2+3.25,0xeceeed,true);
+      // 駅ビル:広場に面した大きな庇・2階のガラスの入口・木目の縦格子・屋上の設備・6階のテラスの緑
+      bar([1521.5,30],[1533.5,146],3.6,y2+5.4,y2+5.9,0xe9e6de,true);
+      for(let k=0;k<=58;k++){ const t=k/58, a=W(1519.9+(1524.3-1519.9)*Math.min(1,t*4.2)+(t>0.238?(1535.9-1524.3)*(t-0.238)/0.762:0),25+124*t), f=frame(1525,25+124*t); jrBox(B,a[0],a[1],Math.cos(f.a),Math.sin(f.a),0.22,0.09,y2+6.2,NK.H1-Y_TP-1.2,0xa97f55); }
+      const h1=NK.H1-Y_TP, h2=NK.H2-Y_TP; bar([1465,75],[1465,122],9,h2,NK.TOP-Y_TP,0xc7cbca); for(let k=0;k<7;k++) bar([1481,62+k*11],[1481,68+k*11],2.2,h2,h2+1.7,0xb9bfc0);
+      for(let k=0;k<8;k++){ bar([1500+(k%2)*12,34+k*13],[1500+(k%2)*12,42+k*13],2.6,h1,h1+0.8,0x5f8350); } for(let k=0;k<5;k++) bar([1450+k*9,30],[1450+k*9,44],1.6,h1,h1+1.9,0xb9bfc0);
+      NK.y2=y2; for(let k=0;k<400&&NK.ppl.length<110;k++){ const h=v=>{const x=Math.sin(k*91.7+v*37.3)*43758.5453;return x-Math.floor(x);}, s=1524+h(1)*96, o=25+h(2)*48; if(polyDist(NK.P,s,o)<-1.5&&NK.ppl.every(q=>Math.hypot(q[0]-s,q[1]-o)>1.2)&&![[1532,33],[1532,45],[1546,38],[1562,31],[1562,45],[1578,38],[1592,32],[1592,48],[1607,40],[1613,56],[1614,28]].some(t=>Math.abs(t[0]-s)<2.4&&o>t[1]-2.4&&o<t[1]+4.2)) NK.ppl.push([s,o,h(3)*6.28]); }
+      const gm=new THREE.Mesh(facesGeo(G.P,G.N,G.I),MAT.glass); gm.name='北口広場のガラスの柵'; scene.add(gm);
+      SG_DECK.push({kind:'北口の広場',s0:1520,s1:1622,o0:23,o1:180.6,y0:y2-NK.SL,y1:y2+0.15,inside:(s,o,r)=>polyDist(NK.T,s,o)<r||polyDist(NK.P,s,o)<r},{kind:'北口の西への通路',s0:NK.L.s-NK.L.hw,s1:NK.L.s+NK.L.hw,o0:NK.L.o0,o1:NK.L.o1,y0:y2-0.55,y1:y2+0.15,inside:(s,o,r)=>Math.abs(s-NK.L.s)<NK.L.hw+r&&o>NK.L.o0-r&&o<NK.L.o1+r});
+    }
     const m=new THREE.Mesh(facesGeo(B.P,B.N,B.I,B.C),MV2); m.name='JRの上屋と駅舎'; m.castShadow=m.receiveShadow=true; scene.add(m); }
   STRUCT.push({tag:'JR等の線路', n:JRL.length, roofs:GSR.roofs.length, decks:GSR.decks.length});
 }
@@ -10681,6 +10761,7 @@ if(GSR&&JRS.plats.length) quietRand(()=>{
       const s=v<w/2?-1:1, E=s<0?c[i].A:c[i].B, O=s<0?c[i].B:c[i].A, l=Math.hypot(E[0]-O[0],E[1]-O[1])||1;                                                              // 近い縁(線路)の方を向く
       put.push({x:x,y:p.Y[i]+(p.Y[i+1]-p.Y[i])*t,z:z,yaw:Math.atan2(-(E[1]-O[1])/l,(E[0]-O[0])/l)+(Math.random()-0.5)*0.5,look:personLook(),v:v,w:w}); }
     JRP.L.push(...put); }
+  for(const [s,o,a] of NK.ppl){ const f=frame(s,o); JRP.L.push({x:f.x,y:NK.y2+0.15,z:f.z,yaw:a,look:personLook(),nk:true}); }        // 北口の歩行者広場
   JRP.near=peopleMesh([],'JRのホームの人',false,320); JRP.far=peopleMesh([],'JRのホームの人(遠く)',true,JRP.L.length);
   for(const im of[JRP.near,JRP.far]){ im.frustumCulled=false; im.count=0; im.visible=false; scene.add(im); } });
 function jrPeopleDraw(){

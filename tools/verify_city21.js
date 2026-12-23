@@ -4,6 +4,7 @@
 const path = process.argv[2] || 'keikyu_shinagawa_3d.html';
 const X = require('./stub_three')(path, 'CITY:CITY,CITY_LODS:CITY_LODS,cityLod:cityLod,PLAN:PLAN,NOWV:NOWV,SG_DECK:SG_DECK,MNT:MNT,ROADS_PL:ROADS_PL,BRG:BRG,JRL:JRL,jrAt:jrAt,' +
   'RD_CARS:RD_CARS,RD_LANES:RD_LANES,stepRoadCars:stepRoadCars,carsDraw:carsDraw,PEDS:PEDS,SIDEWALKS:SIDEWALKS,pedPos:pedPos,stepPeds:stepPeds,surfH:surfH,terH:terH,' +
+  'NK:NK,JRP:JRP,JRS:JRS,'+
   'prjXY:prjXY,frame:frame,railY:railY,deckHalf:deckHalf,cutHalf:cutHalf,DECK_END:DECK_END,DOM:DOM,VIA_COLS:VIA_COLS,GRD_S:GRD_S,STA:STA,LOOP:LOOP,camera:camera,waterHit:waterHit,Y_TP:Y_TP');
 const REF = {
   BLD: 3000, TREE: 2500,       // 建物・木の数の下限(PLATEAU 2025年度と航空写真の緑から。線路から 480m の帯)
@@ -18,6 +19,9 @@ const REF = {
   // 再開発の計画(公表値)。敷地面積[m²]・建物の高さの上端(TP。基準の高さ+公表の高さ)・階数。出典は reference/official_tokyo.md
   PLAN: { A: [23580, 5 + 155, 29], 'B-1': [27500, 20 + 140, 31], 'C-1': [16180, 5.1 + 155, 30], D: [4180, 30 + 135, 34] }, AREA: 0.08, TOP: 0.5,
   ST: { 北街区: [150, 28], '南-a': [150, 28], '南-b': [47, 9] },     // 品川駅街区:高さ・階数(公表)
+  // JR 品川駅の北口:交通広場 約7,000m2・取付道路の幅 11.5m(港区議会 建設常任委員会 2019-11-22 資料5)・歩行者広場 約3,800m2(港区の資料)・
+  //   駅ビル 地上10階・建築面積 約11,020m2・最高 約58〜59m(公表。地盤を TP3.0〜3.5 とみて上端 TP61〜62.5)
+  NK: { T: [7000, 0.12], P: [3800, 0.12], B: [11020, 0.06], TOP: [61, 62.5], ST: 9, ROAD_W: [9, 13], GRADE: 0.09, CLR: 6.0, PIER: 2.2, STA_H: [18, 24] },
   // 現況の京急線の高さ(東京都 区部点群 2024年度を線路の帯で測った値。[s, TP]。新馬場の高架・北品川の地上駅の南・北品川・八ツ山・品川の高架駅)
   NOW: [[0, 12.4], [560, 8.6], [680, 8.6], [922, 9.9], [1396, 9.4]], NOW_TOL: 0.7,
 };
@@ -103,6 +107,21 @@ ok('建物の数・木の数', B.length >= REF.BLD && T.length >= REF.TREE, '≥
   const vis = () => { const v = { plan: 0, old: 0 }; X.camera.position.set(-300, 120, -1400); X.cityLod(); for (const C of X.CITY_LODS) if (C.set) for (const m of C.m) if (m && m.visible) v[C.set]++; return v; };
   X.PLAN.set(false); const o = vis(); X.PLAN.set(true); const n = vis(); X.PLAN.set(false); const e = vis();
   ok('再開発 ON/OFF', o.plan === 0 && o.old > 0 && n.plan > 0 && n.old === 0 && e.plan === 0 && e.old > 0, 'ON=計画だけ・OFF=現況だけ', 'OFF 計画' + o.plan + '/現況' + o.old + '・ON 計画' + n.plan + '/現況' + n.old);
+}
+{ // JR 品川駅の北口:面積・高さ・線路との離れ
+  const N = X.NK, R = REF.NK, er = (P, r) => area(P) / r[0] - 1, e = [er(N.T, R.T), er(N.P, R.P), er(N.B, R.B)], bl = X.PLAN.b.filter((b) => /^駅ビル/.test(b.n));
+  ok('北口:交通広場・歩行者広場・駅ビルの面積', Math.abs(e[0]) <= R.T[1] && Math.abs(e[1]) <= R.P[1] && Math.abs(e[2]) <= R.B[1], '7,000・3,800m2 ±12%・11,020m2 ±6%', [N.T, N.P, N.B].map((P) => area(P).toFixed(0)).join('・') + 'm2');
+  ok('北口:駅ビルの高さ・階数', bl.length === 2 && N.TOP >= R.TOP[0] && N.TOP <= R.TOP[1] && bl.reduce((a, b) => a + b.st, 0) === R.ST, '上端 TP' + R.TOP.join('〜') + 'm・2〜10階', 'TP' + N.TOP + 'm・' + bl.map((b) => b.st).join('+') + '層');
+  let c = 99, ca = '', g = 0, w0 = 99, w1 = 0, pd = 99; const under = (s, o) => { let y = 1e9; for (const P of [N.T, N.P, N.B]) if (polyD(P, s, o) < 0) y = Math.min(y, N.Y2 - 3 - N.SL); if (N.inR(s, o, 0)) y = Math.min(y, N.rd(s) - N.SL - 0.3); if (N.inC4(s, o, 0)) y = Math.min(y, N.c4(o) - N.SL - 0.3); return y; };
+  for (const L of X.JRL) for (let i = 0; i < L.n; i++) { const q = X.prjXY(L.x[i], L.z[i]); if (q.s < 1430 || q.s > 1800) continue; const y = under(q.s, q.off); if (y < 1e8 && y - L.y[i] - 0.46 < c) { c = y - L.y[i] - 0.46; ca = 's=' + q.s.toFixed(0) + ' off=' + q.off.toFixed(0); } }
+  { const k = N.Y2 - 3 - 0.55 - X.railY(N.L.s); if (k < c) { c = k; ca = '西への通路と京急'; } const k2 = N.c4(0) - N.SL - 0.3 - Math.max(X.railY(1775), X.railY(1430)); if (k2 < c) { c = k2; ca = '環状第4号線と京急'; } }
+  ok('北口:線路の上の桁下(レール面から)', c >= R.CLR, '≥' + R.CLR + 'm', c.toFixed(2) + 'm ' + ca);
+  for (let s = 1622; s < 1758; s += 2) { g = Math.max(g, Math.abs(N.rd(s + 1) - N.rd(s))); if (s < 1745) { const a = N.lin(N.R.map((q) => [q[0], q[1]]), s), b = N.lin(N.R.map((q) => [q[0], q[2]]), s); w0 = Math.min(w0, b - a); w1 = Math.max(w1, b - a); } } for (let o = N.C.o0; o < N.C.o1; o++) g = Math.max(g, Math.abs(N.c4(o + 1) - N.c4(o)));
+  ok('北口:取付道路の幅・道路の勾配', w0 >= R.ROAD_W[0] && w1 <= R.ROAD_W[1] && g <= R.GRADE, R.ROAD_W.join('〜') + 'm・≤' + R.GRADE * 100 + '%', w0.toFixed(1) + '〜' + w1.toFixed(1) + 'm・' + (g * 100).toFixed(1) + '%');
+  for (const p of N.piers) for (const L of X.JRL) for (let i = 1; i < L.n; i++) { if (Math.abs(L.x[i] - p[0]) > 8 || Math.abs(L.z[i] - p[1]) > 8) continue; const ax = L.x[i - 1], az = L.z[i - 1], dx = L.x[i] - ax, dz = L.z[i] - az, t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / (dx * dx + dz * dz || 1))); pd = Math.min(pd, Math.hypot(p[0] - ax - dx * t, p[1] - az - dz * t)); }
+  ok('北口:橋脚と線路の中心', N.piers.length > 60 && pd >= R.PIER, '≥' + R.PIER + 'm', pd.toFixed(2) + 'm・' + N.piers.length + '本');
+  const pp = X.JRP.L.filter((m) => m.nk), pb = pp.filter((m) => { const q = X.prjXY(m.x, m.z); return polyD(N.P, q.s, q.off) > -1 || Math.abs(m.y - (N.Y2 - 3 + 0.15)) > 0.02; }).length; ok('北口:広場の人', pp.length >= 60 && !pb, '≥60人・広場の上', pp.length + '人・外 ' + pb);
+  const near = X.JRS.decks.filter((d) => { const q = X.prjXY(d[0][0][0], d[0][0][1]); return q.s > 1220 && q.s < 1620 && q.off < 240 && area(d[0]) > 1500; }), hh = near.map((d) => d[1]); ok('JR の今の駅舎の高さ(PLATEAU)', hh.length >= 4 && Math.min(...hh) >= R.STA_H[0] && Math.max(...hh) <= R.STA_H[1], '4棟以上・' + R.STA_H.join('〜') + 'm', hh.join('・') + 'm');
 }
 { // 現況の重ね
   const L = X.NOWV.L.map((p) => { const q = X.prjXY(p[0], p[1]); return [q.s, p[2], q.off]; }); let w = 0; const o = [];

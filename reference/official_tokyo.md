@@ -105,3 +105,13 @@ s=新馬場の駅の中心からの距離[m](泉岳寺方が +)。縦の読み�
 ## 現況の実測(東京都 区部点群データ 2024年度。CC BY 4.0)
 
 レール面の TP:新馬場 12.36・事業区間の起点 13.8・北品川(地上駅)約8.6・八ツ山 約9.9・品川(高架駅)約9.4。
+
+## JR 品川駅の北口(2026-12-24 追記)
+
+- 港区議会 建設常任委員会 2019-11-22 資料5「補助線街路第334号線」 https://gikai2.city.minato.tokyo.jp/voices/GikaiDoc/attach/Nittei/Nt582_No5.pdf
+  延長 約170m・2車線・幅員 11.5m・嵩上式・交通広場 約7,000m²。広場は2階、環状第4号線は3階の高さ(断面イメージ)
+- 港区「品川駅周辺地区の街づくり(品川駅街区地区)」 https://www.city.minato.tokyo.jp/documents/129097/ekigaikugaiyou.pdf
+  北口歩行者広場 約3,800m²・南北連絡通路・北口への通路(幅 4m・約50m)・区域C(JR の駅ビル)の範囲
+- 駅ビルの規模:地上10階・地下1階、建築面積 約11,020m²、延床 約49,340m²。高さは二次情報(再開発の記録サイト。建築計画の概要の写し)で
+  最高 58.21m または 59.00m、軒高 55.41m または 53.31m と食い違う。開業は 2028〜2030年度(UR 2026.03 の資料)
+  https://skyscraper-urban-development-institute.com/blog-entry-5800.html ・ https://www.ur-net.go.jp/produce/case/lrmhph00000025ld-att/UR_shinagawa202603.pdf
