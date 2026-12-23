@@ -2,12 +2,12 @@
   "_doc": "3d-keio(上流)のどこまでをこのリポジトリへ取り込んだかの記録。取り込んだら audited と keio_commit を更新する。overrides は自動検出(tools/upstream_status.py の status)より優先:status は adopted/partial/todo/n/a と note。京王でできた機能の目録は 3d-keio の reference/porting/features.json",
   "upstream": "a0dawa/3d-keio",
   "upstream_branch": "claude/blender-files-push-65wzu0",
-  "audited": "2026-12-22",
-  "keio_commit": "b669380",
+  "audited": "2026-12-23",
+  "keio_commit": "d8e12da",
   "overrides": {
     "facade": {
-      "status": "partial",
-      "note": "2026-11-20 取り込み(付属物を含む)。stc は用途から・st は gsi_city.py の高さ÷3.3 の推定。⑦ の外装の検査(verify_city)は未移植(verify_facade.js=⑫ は移植済み)"
+      "status": "adopted",
+      "note": "2026-12-23 外装の検査のうち品川に当てはまる物を verify_city21.js(⑰)へ。業務ビルの細い窓枠を画素の中の4点で平均する処理を品川で追加(京王には無い)"
     },
     "road-marks": {
       "status": "adopted",
@@ -15,15 +15,15 @@
     },
     "trees-gsi": {
       "status": "adopted",
-      "note": "2026-11-20 取り込み。gsi_trees.js は tools/ortho_trees.py(京王から複製)で品川の帯から作成。検証は ⑦ 4j・4c3(verify_city)相当が未移植"
+      "note": "2026-11-20 取り込み。gsi_trees.js は tools/ortho_trees.py で品川の帯から作成。木の置き場所の検査は verify_city21.js(⑰)へ(2026-12-23)"
     },
     "plan-areas": {
-      "status": "todo",
-      "note": "未着手。品川の計画資料(品川駅西口基盤整備ほか)の読み取りが先"
+      "status": "adopted",
+      "note": "2026-12-23 考え方だけ取り込み。品川駅西口地区(A・B-1・C-1・D)と品川駅街区の計画の建物(8章 PLAN。メニューで切替)・西口デッキ(7章)。公表の図の点を tools/plan_sites.py で世界座標へ。検証 ⑰"
     },
     "ai-realism": {
-      "status": "todo",
-      "note": "未着手(優先順の外)"
+      "status": "adopted",
+      "note": "2026-12-23 reference/ai_realism を品川用に移植。シェーダの塗り(窓・車両の帯・航空写真)を「素の色の絵」としてカメラから投影する方法を追加し、列車・人も出せる。bpy 5.2.6 で確認。Muse 等の外部の AI サービスは試していない(アカウントが要る)"
     },
     "xrail-cars-photo": {
       "status": "n/a",
@@ -47,7 +47,7 @@
     },
     "pole-grid-spacing": {
       "status": "adopted",
-      "note": "2026-12-22 取り込み。京王の verify_line の柱間隔の検査は未移植"
+      "note": "2026-12-22 取り込み。2026-12-23 柱間隔・架線の検査を verify_line21.js(⑯)へ移植。格子の起点は北品川の保守線の横断も避ける"
     },
     "post-ao-bilateral-dither": {
       "status": "adopted",
@@ -56,6 +56,10 @@
     "terrain-local-refine": {
       "status": "adopted",
       "note": "2026-12-22 川の凹みの分割に加え、JR 等の線路と粗い網が 0.2m を超えて食い違うセルを分割(TER.stat.jr)"
+    },
+    "keio-5000-2000-7000": {
+      "status": "n/a",
+      "note": "b669380→d8e12da の 5000系・2000系・7000系・冷房装置の作り直し・形式の登録簿(SERIES)は京王の車両。品川版は2100形だけで、冷房装置は写真から作った k21AcGeo を使う"
     }
   }
 }
