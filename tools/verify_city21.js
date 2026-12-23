@@ -15,13 +15,14 @@ const REF = {
   WATER: 1,                    // 水面に掛かってよい棟数(国土地理院の水面と PLATEAU の建物の作成年の違い。天王洲寄りの岸の1棟)
   BASE: 0.6,                   // 建物の下端が、足跡の角の地表より上に浮いてよい高さ[m]
   CAR: { N: 60, LANE: 10, TRUCK: 3, BUS: 3, COL: 2.0, HEAD: 8 },     // 台数・車線・高架の柱から[m]・向きの差[°]
+  CAR3: { N: 50, DY: 0.25, HEAD: 10, LOOP: 6, VP: 9 },       // 環状第4号線・北口広場の車(速さは広場の中。30km/h=8.3m/s に余裕)
   PED: { N: 300, STEP: 0.35 }, // 歩く人の数・足元と路面(または歩道)の差[m]
   // 再開発の計画(公表値)。敷地面積[m²]・建物の高さの上端(TP。基準の高さ+公表の高さ)・階数。出典は reference/official_tokyo.md
   PLAN: { A: [23580, 5 + 155, 29], 'B-1': [27500, 20 + 140, 31], 'C-1': [16180, 5.1 + 155, 30], D: [4180, 30 + 135, 34] }, AREA: 0.08, TOP: 0.5,
   ST: { 北街区: [150, 28], '南-a': [150, 28], '南-b': [47, 9] },     // 品川駅街区:高さ・階数(公表)
   // JR 品川駅の北口:交通広場 約7,000m2・取付道路の幅 11.5m(港区議会 建設常任委員会 2019-11-22 資料5)・歩行者広場 約3,800m2(港区の資料)・
   //   駅ビル 地上10階・建築面積 約11,020m2・最高 約58〜59m(公表。地盤を TP3.0〜3.5 とみて上端 TP61〜62.5)
-  NK: { T: [7000, 0.12], P: [3800, 0.12], B: [11020, 0.06], TOP: [61, 62.5], ST: 9, ROAD_W: [9, 13], GRADE: 0.09, CLR: 6.0, PIER: 2.2, STA_H: [18, 24] },
+  NK: { T: [7000, 0.12], P: [3800, 0.12], B: [11020, 0.06], TOP: [61, 62.5], ST: 9, ROAD_W: [11, 13], GRADE: 0.09, CLR: 6.0, PIER: 2.2, STA_H: [18, 24] },
   // 現況の京急線の高さ(東京都 区部点群 2024年度を線路の帯で測った値。[s, TP]。新馬場の高架・北品川の地上駅の南・北品川・八ツ山・品川の高架駅)
   NOW: [[0, 12.4], [560, 8.6], [680, 8.6], [922, 9.9], [1396, 9.4]], NOW_TOL: 0.7,
 };
@@ -73,7 +74,7 @@ ok('建物の数・木の数', B.length >= REF.BLD && T.length >= REF.TREE, '≥
   ok('木が地表に立つ', h <= 0.4, '≤0.4m', h.toFixed(2) + 'm');
 }
 { // 自動車:道路の上・柱に当たらない・左側通行・向き・高さ・京急の地平区間に入らない
-  const C = X.RD_CARS, M = C.meshes || {}, nk = (k) => C.filter((c) => c.kind === k).length;
+  const ALLC = X.RD_CARS, M = ALLC.meshes || {}, C = ALLC.filter((c) => !c.lane.y), nk = (k) => C.filter((c) => c.kind === k).length;
   ok('自動車の台数・車種', C.length >= REF.CAR.N && X.RD_LANES.length >= REF.CAR.LANE && nk('truck') >= REF.CAR.TRUCK && nk('bus') >= REF.CAR.BUS, '≥' + REF.CAR.N + '台・≥' + REF.CAR.LANE + '車線・トラックとバス 各 ≥3', C.length + '台・' + X.RD_LANES.length + '車線・トラック ' + nk('truck') + '・バス ' + nk('bus'));
   X.carsDraw(true); const pos = (c) => { const q = M[c.kind].mats[c.mi], Q = q.q; return { x: q.p.x, y: q.p.y, z: q.p.z, hx: 1 - 2 * (Q.y * Q.y + Q.z * Q.z), hz: 2 * (Q.x * Q.z - Q.w * Q.y) }; };
   const cols = []; for (const c of X.VIA_COLS) for (const o of c.offs) { const f = X.frame(c.s, o); cols.push([f.x, f.z]); } for (const c of X.MNT.cols) { const f = X.frame(c.s, c.o); cols.push([f.x, f.z]); }
@@ -90,6 +91,22 @@ ok('建物の数・木の数', B.length >= REF.BLD && T.length >= REF.TREE, '≥
     prev = P; }
   ok('自動車が道路の上・柱に当たらない', !bad, '90秒', bad || C.length + '台×180回'); ok('自動車が京急の地平区間に入らない', !gr, '0回', gr || '0回'); ok('左側通行・重ならない', L > 500 && !R && !ov, '右側 0', '左 ' + L + '・右 ' + R + (ov ? '・重なり ' + ov : ''));
   ok('自動車の向き・高さ', hw <= REF.CAR.HEAD && dy <= 0.6, '≤' + REF.CAR.HEAD + '°・路面から ≤0.6m', hw.toFixed(1) + '°・' + dy.toFixed(2) + 'm');
+}
+{ // 立体の車(環状第4号線・取付道路・北口広場)
+  const N = X.NK, C = X.RD_CARS.filter((c) => c.lane.y), M = X.RD_CARS.meshes, H = REF.CAR3; const pos = (c) => { const q = M[c.kind].mats[c.mi], Q = q.q; return { x: q.p.x, y: q.p.y, z: q.p.z, hx: 1 - 2 * (Q.y * Q.y + Q.z * Q.z), hz: 2 * (Q.x * Q.z - Q.w * Q.y) }; };
+  let bad = null, dy = 0, hd = 0, side = null, ov = null, pk = 9, vis = new Set(), stop = 0, vP = 0, jump = 0; X.carsDraw(true); let prev = C.map(pos);
+  for (let k = 0; k < 480; k++) { X.stepRoadCars(0.25); X.carsDraw(true); const P = C.map(pos);
+    P.forEach((q, i) => { const c = C[i], j = X.prjXY(q.x, q.z), s = j.s, o = j.off, inT = polyD(N.T, s, o) < -1.2, in4 = o > N.C.o0 && o < N.C.o1 && s > N.lin(N.C.S, o) + 4.4 && s < N.lin(N.C.N, o) - 4.4, inR = N.inR(s, o, -2.2 - 0.9), v = prev[i], dx = q.x - v.x, dz = q.z - v.z, d = Math.hypot(dx, dz);
+      if (!inT && !in4 && !inR && !(s > 1606 && s < 1624 && o > 76 && o < 86) && !(s > 1738 && s < 1770 && o > 66 && o < 99)) bad = bad || c.lane.name + ' s=' + s.toFixed(1) + ' off=' + o.toFixed(1);
+      const y = N.inC4(s, o, 0) ? N.c4(o) : s > 1616 ? N.rd(s) : N.Y2 - 3; dy = Math.max(dy, Math.abs(q.y - y));
+      if (in4 && !(o > 60 && o < 110)) { const t = (s - N.lin(N.C.S, o)) / (N.lin(N.C.N, o) - N.lin(N.C.S, o)), east = X.prjXY(q.x + q.hx, q.z + q.hz).off > o; if (east !== (t > 0.5)) side = side || 's=' + s.toFixed(0) + ' off=' + o.toFixed(0); }
+      if (inT) { vis.add(i); if (d / 0.25 > vP && d < 8) vP = d / 0.25; for (const p of N.parked) pk = Math.min(pk, Math.max(Math.abs(s - p[0]) - 1.25, Math.abs(o - p[1]) - 1.25) + 0); if (c.kind === 'bus' && d < 1e-6 && Math.abs(c.u - c.lane.stop) < 1) stop++; }
+      if (d > 0.3 && d < 8) hd = Math.max(hd, Math.acos(Math.max(-1, Math.min(1, (dx * q.hx + dz * q.hz) / d / Math.hypot(q.hx, q.hz)))) * 57.3); });
+    if (!ov && k % 4 === 0) for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const dd = Math.hypot(P[i].x - P[j].x, P[i].z - P[j].z); if (dd < 11 && Math.abs(P[i].y - P[j].y) < 3 && C[i].lane === C[j].lane && Math.abs(C[i].u - C[j].u) < 40 && dd < (C[i].L + C[j].L) / 2 * 0.9) ov = dd.toFixed(1) + 'm s=' + X.prjXY(P[i].x, P[i].z).s.toFixed(0);
+      else if (dd < 2.2 && Math.abs(P[i].y - P[j].y) < 3 && (C[i].lane !== C[j].lane || Math.abs(C[i].u - C[j].u) >= 40)) ov = '車線の間 ' + dd.toFixed(1) + 'm'; }
+    prev = P; }
+  ok('立体の車:台数・車線', C.length >= H.N && N.lanes.length === 4, '≥' + H.N + '台・4車線', C.length + '台・' + N.lanes.length + '車線'); ok('立体の車:路面の上・高さ', !bad && dy <= H.DY, '車道の内・±' + H.DY + 'm', (bad || '車道の内') + '・' + dy.toFixed(2) + 'm');
+  ok('立体の車:左側通行・向き・重ならない', !side && hd <= H.HEAD && !ov, '右側 0・≤' + H.HEAD + '°', (side || '右側 0') + '・' + hd.toFixed(1) + '°・' + (ov || '重なり 0')); ok('立体の車:広場を回る・停留所に停まる', vis.size >= H.LOOP && stop > 20 && vP <= H.VP && pk >= 0.3, '2分で ≥' + H.LOOP + '台・速さ ≤' + H.VP + 'm/s・停まった車から離れる', vis.size + '台・' + vP.toFixed(1) + 'm/s・停車 ' + stop + 'コマ・' + pk.toFixed(1) + 'm');
 }
 { // 歩く人
   const P = X.PEDS; let bad = null, mv = 0, h = 0, gr = null; const p0 = P.map(X.pedPos); for (let k = 0; k < 60; k++) { X.stepPeds(1);

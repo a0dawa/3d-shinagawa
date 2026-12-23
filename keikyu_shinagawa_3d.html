@@ -5555,10 +5555,10 @@ for(const gq of XINGS) keepBand(gq[1],5.5,120); // 旧踏切位置の高架下�
    推定:2階=TP12.3(線路の上の桁下 6m 以上から)・3階=TP19.8・駅ビルの外形と段・外装・環状第4号線の両端の下り方・橋脚・広場の車路と上屋・木 */
 const NK={T:[[1616,78.4],[1616,73.5],[1602,66.4],[1590,59.7],[1524,53.5],[1539,180],[1545,180.6],[1538,129.9],[1590,138.6],[1597,140],[1610,91.4],[1616,88]],
   P:[[1622,23],[1622,75],[1616,73.5],[1602,66.4],[1590,59.7],[1524,53.5],[1520,24]], Y2:12.3, Y3:19.8, SL:1.3,
-  R:[[1616,73.5,88],[1624,76,85.7],[1641,71.9,82],[1661,71,81.5],[1690,73.3,83.2],[1720,75.5,85.7],[1748,77.7,87.6],[1762,74,93]],                 // 取付道路 [s, 西の縁, 東の縁]
+  R:[[1616,73.5,88],[1624,75.1,86.6],[1641,71.2,82.7],[1661,70.5,82],[1690,72.5,84],[1720,74.8,86.3],[1748,76.9,88.4],[1762,74,93]],                 // 取付道路 [s, 西の縁, 東の縁]。中心は図、幅は公表の 11.5m
   B:[[1519,24],[1524,53.5],[1535.5,150],[1438,150],[1438,24]], B2:[[1489,55],[1489,140],[1442,140],[1442,55]], H1:38.3, H2:58.9, TOP:61.7,             // 駅ビル:2〜6階・7〜10階(下がった形)・最高の高さ
   C:{o0:-205,o1:440,S:[[-205,1766],[-140,1765],[0,1760],[100,1763],[166,1763],[218,1759],[262,1753],[300,1753],[340,1757],[400,1749],[440,1745]],N:[[-205,1794],[-140,1790],[0,1787],[100,1794],[168,1794],[221,1789],[270,1783],[300,1777],[340,1781],[400,1773],[440,1769]],flat:[-120,118]},   // 環状第4号線 [off, s] の両縁(東 300m から先は、いまある幅 約30m の道路の上へ下りる。勾配は推定)
-  L:{s:1551,hw:2,o0:-19.5,o1:24}, piers:[], ppl:[], mesh:null};
+  L:{s:1551,hw:2,o0:-19.5,o1:24}, lanes:[], parked:[], piers:[], ppl:[], mesh:null};
 NK.lin=(A,v)=>{ if(v<=A[0][0]) return A[0][1]; for(let i=1;i<A.length;i++) if(v<=A[i][0]) return A[i-1][1]+(A[i][1]-A[i-1][1])*(v-A[i-1][0])/(A[i][0]-A[i-1][0]); return A[A.length-1][1]; };
 NK.c4=off=>{ const C=NK.C, g=o=>{const f=frame((NK.lin(C.S,o)+NK.lin(C.N,o))/2,o);return terH(f.x,f.z)+0.12;}, y=NK.Y3-Y_TP;                                // 環状第4号線の路面の高さ
   return off<C.flat[0]?y+(g(C.o0)-y)*(C.flat[0]-off)/(C.flat[0]-C.o0):off>C.flat[1]?y+(g(C.o1)-y)*(off-C.flat[1])/(C.o1-C.flat[1]):y; };
@@ -6926,13 +6926,14 @@ if(GSR&&JRL.length){
       // 取付道路と環状第4号線:横断の両縁 [a,b] と高さの列を帯にする。路面・歩道・下面・桁の側面・壁高欄・区画線
       const ribbon=(Q,sw,lanes)=>{ const V=(q,t,h)=>{const a=W(q.a[0],q.a[1]),b=W(q.b[0],q.b[1]);return [a[0]+(b[0]-a[0])*t,q.y+h,a[1]+(b[1]-a[1])*t];};
         for(let i=0;i<Q.length-1;i++){ const p=Q[i], q=Q[i+1], wd=Math.hypot(p.a[0]-p.b[0],p.a[1]-p.b[1]), k=sw/wd, st=(t0,t1,h,hex)=>jrQuad(B,V(p,t0,h),V(q,t0,h),V(q,t1,h),V(p,t1,h),[0,h<-0.5?-1:1,0],hex), d=Math.max(-NK.SL-0.3,Math.min(0,(p.g===undefined?-99:p.g)-p.y));
-          st(k,1-k,0,0x676c71); st(0,k,0.16,0xc3c0b7); st(1-k,1,0.16,0xc3c0b7); st(0,1,-NK.SL-0.3,0x9ea3a4);
+          const op=p.op&&q.op;                                               // 取付道路との交差点の口(南の縁の歩道と壁を切る)
+          st(op?0:k,1-k,0,0x676c71); if(!op) st(0,k,0.16,0xc3c0b7); st(1-k,1,0.16,0xc3c0b7); st(0,1,-NK.SL-0.3,0x9ea3a4);
           for(const m of lanes) if(m[1]||i%2===0) st(m[0]-0.10/wd,m[0]+0.10/wd,0.012,m[2]||0xe9e9e4);
-          for(const t of[0,1]){ const A=W(p.a[0],p.a[1]), C=W(p.b[0],p.b[1]), l=Math.hypot(C[0]-A[0],C[1]-A[1])||1, n=[(C[0]-A[0])/l*(t?1:-1),0,(C[1]-A[1])/l*(t?1:-1)], t2=t?1-0.25/wd:0.25/wd;
+          for(const t of op?[1]:[0,1]){ const A=W(p.a[0],p.a[1]), C=W(p.b[0],p.b[1]), l=Math.hypot(C[0]-A[0],C[1]-A[1])||1, n=[(C[0]-A[0])/l*(t?1:-1),0,(C[1]-A[1])/l*(t?1:-1)], t2=t?1-0.25/wd:0.25/wd;
             jrQuad(B,V(p,t,-NK.SL-0.3),V(q,t,-NK.SL-0.3),V(q,t,1.05),V(p,t,1.05),n,0xc9ccca); jrQuad(B,V(p,t2,0.1),V(q,t2,0.1),V(q,t2,1.05),V(p,t2,1.05),[-n[0],0,-n[2]],0xbfc2c0); jrQuad(B,V(p,t,1.05),V(q,t,1.05),V(q,t2,1.05),V(p,t2,1.05),[0,1,0],0xd4d6d4); } } };
       const Q=[]; for(let s=1616;s<=1762;s+=4) Q.push({a:[s,NK.lin(NK.R.map(q=>[q[0],q[1]]),s)],b:[s,NK.lin(NK.R.map(q=>[q[0],q[2]]),s)],y:NK.rd(s)}); ribbon(Q,2.2,[[0.5,0]]);
       for(let s=1628;s<1755;s+=15) for(const d of[0,1,-1,2,-2,3,-3,4,-4]) if(pier(s,(NK.lin(NK.R.map(q=>[q[0],q[1]]),s)+NK.lin(NK.R.map(q=>[q[0],q[2]]),s))/2+d,NK.rd(s)-NK.SL-0.3)) break;
-      const Q4=[]; for(let o=NK.C.o0;o<=NK.C.o1;o+=5) Q4.push({a:[NK.lin(NK.C.S,o),o],b:[NK.lin(NK.C.N,o),o],y:NK.c4(o)}); ribbon(Q4,3.2,[[0.31,0],[0.5,1,0xd9b13a],[0.69,0]]);
+      const Q4=[]; for(let o=NK.C.o0;o<=NK.C.o1;o+=5) Q4.push({a:[NK.lin(NK.C.S,o),o],b:[NK.lin(NK.C.N,o),o],y:NK.c4(o),op:o>=65&&o<=100}); ribbon(Q4,3.2,[[0.31,0],[0.5,1,0xd9b13a],[0.69,0]]);
       for(let o=NK.C.o0+15;o<NK.C.o1-15;o+=16) for(const t of[0.12,0.5,0.88]) for(const d of[0,1,-1,2,-2,3,-3,4,-4,5,-5]){ const s=NK.lin(NK.C.S,o+d)*(1-t)+NK.lin(NK.C.N,o+d)*t, p=W(s,o+d), y=NK.c4(o+d)-NK.SL-0.3; if(y-terH(p[0],p[1])<2.5) break; if(pier(s,o+d,y,0.2)) break; }
       // 広場の縁:ガラスの柵。取付道路・駅ビル・歩行者広場との境は除く
       const G={P:[],N:[],I:[],C:[]}, rail=(a,b,y)=>{ const n=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/3)); for(let k=0;k<n;k++){ const p=W(a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n), q=W(a[0]+(b[0]-a[0])*(k+1)/n,a[1]+(b[1]-a[1])*(k+1)/n), l=Math.hypot(q[0]-p[0],q[1]-p[1])||1;
@@ -6945,8 +6946,8 @@ if(GSR&&JRL.length){
       const roof=(a,b,hw)=>{ bar(a,b,hw,y2+3.0,y2+3.18,0xeceeed,true); const n=Math.max(2,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/7)); for(let k=0;k<=n;k++){ const p=W(a[0]+(b[0]-a[0])*(k+0.15)/(n+0.3),a[1]+(b[1]-a[1])*(k+0.15)/(n+0.3)); jrBox(B,p[0],p[1],1,0,0.08,0.08,y2+0.1,y2+3.02,0x9aa2a6); } };      // 歩道の上屋
       roof([1529,64],[1534.5,124],2.0); roof([1545,134],[1586,140-4.6],1.8); roof([1530,57],[1586,62],2.0);
       // バス・タクシー(止まっている。模式)
-      const car=(s,o,a,L,w,h,hex,win)=>{ const p=W(s,o), f=frame(s,o), t=f.a+a, c=Math.cos(t), d=Math.sin(t); jrBox(B,p[0],p[1],c,d,L/2,w/2,y2+0.35,y2+h*0.5,hex); jrBox(B,p[0],p[1],c,d,L/2*(win?0.99:0.55),w/2*0.97,y2+h*0.5,y2+h*0.88,0x20282d); jrBox(B,p[0],p[1],c,d,L/2*(win?1:0.52),w/2,y2+h*0.88,y2+h,hex); for(const u of[-0.32,0.32]) jrBox(B,p[0]+c*L*u,p[1]+d*L*u,c,d,0.42,w/2*0.98,y2+0.02,y2+0.72,0x17191b); };
-      for(const [s,o,a,hex] of[[1532.8+5,78,1.44,0xf2f3f1],[1534.3+5,96,1.44,0x2f5f9e],[1557,128,0.17,0xf2f3f1],[1573,130.6,0.17,0xb8322c],[1544.5,100,1.44,0xf2f3f1]]) car(s,o,a,12,2.5,3.3,hex,true);
+      NK.parked=[]; const car=(s,o,a,L,w,h,hex,win)=>{ NK.parked.push([s,o,L,w]); const p=W(s,o), f=frame(s,o), t=f.a+a, c=Math.cos(t), d=Math.sin(t); jrBox(B,p[0],p[1],c,d,L/2,w/2,y2+0.35,y2+h*0.5,hex); jrBox(B,p[0],p[1],c,d,L/2*(win?0.99:0.55),w/2*0.97,y2+h*0.5,y2+h*0.88,0x20282d); jrBox(B,p[0],p[1],c,d,L/2*(win?1:0.52),w/2,y2+h*0.88,y2+h,hex); for(const u of[-0.32,0.32]) jrBox(B,p[0]+c*L*u,p[1]+d*L*u,c,d,0.42,w/2*0.98,y2+0.02,y2+0.72,0x17191b); };
+      for(const [s,o,a,hex] of[[1532.8+5,78,1.44,0xf2f3f1],[1534.3+5,96,1.44,0x2f5f9e],[1557,128,0.17,0xf2f3f1],[1573,130.6,0.17,0xb8322c]]) car(s,o,a,12,2.5,3.3,hex,true);
       for(let k=0;k<5;k++) car(1571.5,84+k*6.5,1.5,4.6,1.75,1.5,[0x1c1f22,0xe7c33a,0x1c1f22,0x2b5a3c,0xe9eaea][k],false);
       // 歩行者広場:植え込みと木・ベンチ・舗装の帯・照明
       for(let k=0;k<9;k++) bar([1526+k*11,26.5],[1526+k*11,NK.lin([[1520,52],[1590,58],[1622,72]],1526+k*11)-1.5],0.25,y2+0.15,y2+0.165,0xb9b1a0);
@@ -10640,6 +10641,35 @@ const ROAD_NEAR=100;             // 車と人を描く線路からの距離[m](2
       for(let j=0;j<n;j++){ const k=pickKind(false); RD_CARS.push({lane:L,u:L.L0+len*(j+Math.random()*0.6)/n,v:v,kind:k,c:CARCOL[Math.floor(Math.random()*CARCOL.length)],k:0.95+Math.random()*0.1}); } }
   }
   for(const c of RD_CARS){ c.L=VEH[c.kind].L*c.k; c.v0=c.lane.heavy?3.0:(7+Math.random()*4); c.ph=Math.random()*6.28; }
+  /* JR 北口の広場と環状第4号線の車(2026-12-24 利用者指示)。立体の道路なので、車線が自分の路面の高さ y(u) を持つ(地上の車は地形の高さ)。
+     環状第4号線は4車線(左側通行:東行き=北の2車線・西行き=南の2車線)。西行きの左の車線は、取付道路(補助第334号線)へ左折 → 広場を時計回りに1周 →
+     戻って左折で西へ、という1本の経路にする(ほかの車線と交わらない)。曲がる所は半径に合わせて遅くし、バスは駅ビルの前で 8秒停まる。
+     経路・台数・速さは模式。登録簿は RD_LANES(kind '立体')・NK.lanes */
+  if(typeof NK!=='undefined') quietRand(()=>{
+    const c4=(o,t)=>[NK.lin(NK.C.S,o)*(1-t)+NK.lin(NK.C.N,o)*t,o], rd=(s,d)=>[s,(NK.lin(NK.R.map(q=>[q[0],q[1]]),s)+NK.lin(NK.R.map(q=>[q[0],q[2]]),s))/2+d], y2=NK.Y2-Y_TP;
+    const hy=(s,o)=>NK.inC4(s,o,0)?NK.c4(o):(s>1616?NK.rd(s):y2);                            // 路面の高さ
+    // 点の列を角を落として丸め(3回)、1m おきの点にする
+    const lane=(P,opt)=>{ for(let r=0;r<3;r++){ const Q=[P[0]]; for(let i=0;i<P.length-1;i++){ const a=P[i],b=P[i+1]; Q.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]); } Q.push(P[P.length-1]); P=Q; }
+      const W=P.map(q=>{const f=frame(q[0],q[1]);return [f.x,f.z,hy(q[0],q[1])];}), D=[0]; for(let i=1;i<W.length;i++) D.push(D[i-1]+Math.hypot(W[i][0]-W[i-1][0],W[i][1]-W[i-1][1]));
+      const n=Math.floor(D[D.length-1]), T=[]; let j=0; for(let u=0;u<=n;u++){ while(j<D.length-2&&D[j+1]<u) j++; const t=(u-D[j])/((D[j+1]-D[j])||1); T.push([0,1,2].map(k=>W[j][k]+(W[j+1][k]-W[j][k])*t)); }
+      const yS=T.map((_,i)=>{let a=0,m=0; for(let k=-3;k<=3;k++) if(T[i+k]){a+=T[i+k][2];m++;} return a/m;});
+      const at=(A,u,k)=>{ u=clamp(u,0,n-0.001); const i=Math.floor(u), t=u-i; return k===undefined?A[i]+(A[i+1]-A[i])*t:A[i][k]+(A[i+1][k]-A[i][k])*t; };
+      // 速さの上限:曲がりの半径から(横の加速度 1.5m/s2)。手前で減速が間に合うよう、後ろから 1.3m/s2 でならす
+      const V=T.map((_,i)=>{ const a=T[Math.max(0,i-3)],b=T[i],c=T[Math.min(n,i+3)], h1=Math.atan2(b[1]-a[1],b[0]-a[0]), h2=Math.atan2(c[1]-b[1],c[0]-b[0]), d=Math.abs(Math.atan2(Math.sin(h2-h1),Math.cos(h2-h1))); return Math.min(prjXY(b[0],b[1]).s<1622?6.5:12,Math.sqrt(1.5*3/Math.max(d,1e-3))); });        // 広場の中は 約23km/h まで
+      for(let i=n-1;i>=0;i--) V[i]=Math.min(V[i],Math.sqrt(V[i+1]*V[i+1]+2.6));
+      const L={kind:'立体',name:opt.name,L0:0,L1:n,dir:1,off:0,w:3.2,heavy:false,met:()=>1,y:u=>at(yS,u)-ROAD_Y[1],vl:u=>at(V,u),
+        pos:u=>{ const a=clamp(u,0,n), i0=Math.max(0,a-1), i1=Math.min(n,a+1), fx=at(T,i1,0)-at(T,i0,0), fz=at(T,i1,1)-at(T,i0,1), l=Math.hypot(fx,fz)||1; return {x:at(T,a,0),z:at(T,a,1),fx:fx/l,fz:fz/l}; }};
+      if(opt.stop){ let b=1e9; const f=frame(opt.stop[0],opt.stop[1]); T.forEach((q,i)=>{const d=Math.hypot(q[0]-f.x,q[1]-f.z); if(d<b){b=d;L.stop=i;}}); }
+      RD_LANES.push(L); NK.lanes.push(L);
+      const m=Math.round(n/opt.gap); for(let k=0;k<m;k++){ const r=Math.random(), kind=r<opt.mix[0]?'car':r<opt.mix[1]?'van':r<opt.mix[2]?'truck':'bus';
+        RD_CARS.push({lane:L,u:n*(k+Math.random()*0.5)/m,v:7,kind:kind,c:CARCOL[Math.floor(Math.random()*CARCOL.length)],k:kind==='bus'?1:0.95+Math.random()*0.1,L:VEH[kind].L,v0:8+Math.random()*3.5,ph:Math.random()*6.28}); const c=RD_CARS[RD_CARS.length-1]; c.L*=c.k; } };
+    const O=(t,a,b)=>{ const R=[], n=Math.round(Math.abs(b-a)/12); for(let i=0;i<=n;i++) R.push(c4(a+(b-a)*i/n,t)); return R; };
+    NK.lanes=[]; const o0=NK.C.o0+3, o1=NK.C.o1-3, mix=[0.66,0.80,0.93];
+    lane(O(0.595,o0,o1),{name:'環状第4号線 東行き(右)',gap:42,mix:mix}); lane(O(0.785,o0,o1),{name:'環状第4号線 東行き(左)',gap:46,mix:mix}); lane(O(0.405,o1,o0),{name:'環状第4号線 西行き(右)',gap:42,mix:mix});
+    const dn=[], up=[]; for(let s=1746;s>=1624;s-=10) dn.push(rd(s,1.55)); for(let s=1624;s<=1746;s+=10) up.push(rd(s,-1.55));
+    lane([...O(0.215,o1,96),...dn,[1614,83.4],[1605,85.5],[1597,93],[1590,108],[1584,118.5],[1575,123.6],[1557,122.4],[1549,119.5],[1545.6,112],[1543.7,96],[1541.7,78],[1543.4,70.5],[1550,67.6],[1570,70],[1588,71.8],[1601,74.8],[1614,78],...up,...O(0.215,70,o0)],
+      {name:'環状第4号線 西行き(左)→ 北口広場 → 西',gap:46,mix:[0.62,0.70,0.72],stop:[1542.6,86]});
+  });
   // 種類ごとのインスタンス(車体)と、灯火(全台で1つ。長さに合わせて伸ばす)
   RD_CARS.meshes={};
   for(const k in VEH){ const list=RD_CARS.filter(c=>c.kind===k); if(!list.length) continue;
@@ -10672,6 +10702,8 @@ function stepRoadCars(dt){
       let mt=1; if(L.met){ mt=L.met(c.u); for(let q=1;q<=4;q++){ let w=c.u+L.dir*Math.min(gap,40)*q/4; if(w>L.L1) w-=R; else if(w<L.L0) w+=R; mt=Math.min(mt,L.met(w)); } } gap=gap*mt-(c.L+f.L)/2;      // 目盛り → 実際の長さ
       const vt=L.heavy?c.v0*Math.max(0,Math.sin(0.35*RD_T+c.ph*0.15-pos(c)*0.04)*0.8+0.45):c.v0;
       c.v=Math.max(0,Math.min(vt,(gap-2.0)/1.0));
+      if(L.vl) c.v=Math.min(c.v,L.vl(c.u));                                                     // 立体の車線:曲がる所は遅く
+      if(L.stop&&c.kind==='bus'){ const d=L.stop-c.u; if(d<-20) c.wait=undefined; else if(d>0&&d<60&&c.wait===undefined){ c.v=Math.min(c.v,Math.sqrt(2.4*d)); if(d<0.6) c.wait=8; } if(c.wait>0){ c.wait-=dt; c.v=0; } }   // 広場の停留所で 8秒
       c.u+=L.dir*c.v*dt/(L.met?L.met(c.u):1);
       if(c.u>L.L1) c.u=L.L0+(c.u-L.L1); else if(c.u<L.L0) c.u=L.L1-(L.L0-c.u);   // 端で反対の端から入り直す
     }
@@ -10696,7 +10728,7 @@ function carsDraw(all){                       // all:距離によらず全台(�
     const c=RD_CARS[i], p=roadCarPos(c);
     if(!all&&Math.hypot(p.x-cp.x,p.z-cp.z)>CAR_DRAW*LOD_STRUCT){ c.mi=-1; continue; }
     const im=RD_CARS.meshes[c.kind], j=n[c.kind]++; c.mi=j;
-    const hb=surfH(p.x-p.fx*c.L/2,p.z-p.fz*c.L/2), hf=surfH(p.x+p.fx*c.L/2,p.z+p.fz*c.L/2);   // 車の後端・前端の路面(地形)
+    const ly=c.lane.y, hb=ly?ly(c.u-c.L/2):surfH(p.x-p.fx*c.L/2,p.z-p.fz*c.L/2), hf=ly?ly(c.u+c.L/2):surfH(p.x+p.fx*c.L/2,p.z+p.fz*c.L/2);   // 車の後端・前端の路面(地形)
     _cE.set(0,Math.atan2(-p.fz,p.fx),Math.atan2(hf-hb,c.L),'YZX'); _cQ.setFromEuler(_cE); _cV.set(p.x,(hf+hb)/2+ROAD_Y[1]+0.01,p.z); _cS.set(c.k,1,1);
     _cM.compose(_cV,_cQ,_cS); im.setMatrixAt(j,_cM); im.setColorAt(j,setSrgb(_cC,c.kind==='bus'?0xffffff:c.c));
     _cS.set(c.L/4.44,1,1); _cM.compose(_cV,_cQ,_cS); lm.setMatrixAt(nl,_cM); gm.setMatrixAt(nl,_cM); nl++;
