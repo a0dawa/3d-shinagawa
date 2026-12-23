@@ -149,14 +149,14 @@ const bottom = (s) => inThru(s) ? X.railY(s) - REF.DECK_DROP - REF.THRU_FLOOR : 
     const c = bottom(q.s) - (X.surfH(p[0], p[1]) + REF.ROAD_Y); n++;
     if (c < cmin) { cmin = c; at = q.s; }
   }
-  // 地平区間:線路とホームの下になる現況の道路の面は切り抜いて描かない(切り抜いた後の三角形の重心が構造物の幅の 0.5m 内側に残らない)
+  // 地平区間:線路とホームの下になる現況の道路の面は切り抜いて描かない(切り抜いた後の三角形の中の7点が構造物の幅の 0.5m 内側に残らない)
   let left = 0, nG = 0;
   for (const R of X.ROADS_PL) {
     const S = R.P.map((p) => X.prjXY(p[0], p[1])); if (Math.max(...S.map((q) => q.s)) < REF.GRADE_S || Math.min(...S.map((q) => q.s)) > X.DECK_END || Math.min(...S.map((q) => Math.abs(q.off))) > 80) continue;
     const G = X.cutTris(R.P); nG++;
-    for (const t of G.T) { const q = X.prjXY((G.V[t[0]][0] + G.V[t[1]][0] + G.V[t[2]][0]) / 3, (G.V[t[0]][1] + G.V[t[1]][1] + G.V[t[2]][1]) / 3); if (q.s > REF.GRADE_S && q.s < X.DECK_END && Math.abs(q.off) < X.deckHalf(q.s) - 0.5) left++; }
+    for (const t of G.T) for (const [u, v] of [[1 / 3, 1 / 3], [0.8, 0.1], [0.1, 0.8], [0.1, 0.1], [0.45, 0.45], [0.45, 0.1], [0.1, 0.45]]) { const q = X.prjXY(...[0, 1].map((k) => G.V[t[0]][k] * u + G.V[t[1]][k] * v + G.V[t[2]][k] * (1 - u - v))); if (q.s > REF.GRADE_S && q.s < X.DECK_END && Math.abs(q.off) < X.deckHalf(q.s) - 0.5) left++; }
   }
-  ok('地平区間の下に現況の道路の面が残らない', nG > 0 && left === 0, '0枚', left + '枚(道路 ' + nG + '面)');
+  ok('地平区間の下に現況の道路の面が残らない', nG > 0 && left === 0, '0点', left + '点(道路 ' + nG + '面)');
   ok('道路の上の桁下の離隔', n > 0 && cmin >= REF.ROAD_CLEAR, '≥' + REF.ROAD_CLEAR + 'm',
      n ? cmin.toFixed(2) + 'm(s=' + at.toFixed(0) + '・' + n + '点)' : '道路が高架の下に無い');
 }

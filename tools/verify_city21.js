@@ -1,0 +1,114 @@
+// 街並み・自動車・歩く人・再開発(計画)・現況の重ね・地形の上の高さの数値検証(品川版 ⑰。2026-12-23)。
+//   京王版 verify_city.js のうち品川に当てはまる項目を、線区の値(交差鉄道・玉川上水など)を外して書き直したもの。基準は検証側が持つ。
+//   使い方: node tools/verify_city21.js [keikyu_shinagawa_3d.html]
+const path = process.argv[2] || 'keikyu_shinagawa_3d.html';
+const X = require('./stub_three')(path, 'CITY:CITY,CITY_LODS:CITY_LODS,cityLod:cityLod,PLAN:PLAN,NOWV:NOWV,SG_DECK:SG_DECK,MNT:MNT,ROADS_PL:ROADS_PL,BRG:BRG,JRL:JRL,jrAt:jrAt,' +
+  'RD_CARS:RD_CARS,RD_LANES:RD_LANES,stepRoadCars:stepRoadCars,carsDraw:carsDraw,PEDS:PEDS,SIDEWALKS:SIDEWALKS,pedPos:pedPos,stepPeds:stepPeds,surfH:surfH,terH:terH,' +
+  'prjXY:prjXY,frame:frame,railY:railY,deckHalf:deckHalf,cutHalf:cutHalf,DECK_END:DECK_END,DOM:DOM,VIA_COLS:VIA_COLS,GRD_S:GRD_S,STA:STA,LOOP:LOOP,camera:camera,waterHit:waterHit,Y_TP:Y_TP');
+const REF = {
+  BLD: 3000, TREE: 2500,       // 建物・木の数の下限(PLATEAU 2025年度と航空写真の緑から。線路から 480m の帯)
+  BAND: 1.5,                   // 京急の構造物の縁から建物の壁まで[m](保守の通路と塀)
+  JR: 2.0,                     // JR 等の線路の中心から建物の壁まで[m](在来線の車体の半幅 1.475+余裕 0.5。線路上空の建物は対象外=実データに含めない)
+  JR_BAD: 0.004,               // 国土地理院の線路と PLATEAU の建物は作成年が違うので、食い違ってよい割合
+  ROAD_IN: 0.6,                // 建物が道路の面へ食い込んでよい深さ[m](PLATEAU の建物と国土地理院の道路の面の位置の差)
+  WATER: 1,                    // 水面に掛かってよい棟数(国土地理院の水面と PLATEAU の建物の作成年の違い。天王洲寄りの岸の1棟)
+  BASE: 0.6,                   // 建物の下端が、足跡の角の地表より上に浮いてよい高さ[m]
+  CAR: { N: 60, LANE: 10, TRUCK: 3, BUS: 3, COL: 2.0, HEAD: 8 },     // 台数・車線・高架の柱から[m]・向きの差[°]
+  PED: { N: 300, STEP: 0.35 }, // 歩く人の数・足元と路面(または歩道)の差[m]
+  // 再開発の計画(公表値)。敷地面積[m²]・建物の高さの上端(TP。基準の高さ+公表の高さ)・階数。出典は reference/official_tokyo.md
+  PLAN: { A: [23580, 5 + 155, 29], 'B-1': [27500, 20 + 140, 31], 'C-1': [16180, 5.1 + 155, 30], D: [4180, 30 + 135, 34] }, AREA: 0.08, TOP: 0.5,
+  ST: { 北街区: [150, 28], '南-a': [150, 28], '南-b': [47, 9] },     // 品川駅街区:高さ・階数(公表)
+  // 現況の京急線の高さ(東京都 区部点群 2024年度を線路の帯で測った値。[s, TP]。新馬場の高架・北品川の地上駅の南・北品川・八ツ山・品川の高架駅)
+  NOW: [[0, 12.4], [560, 8.6], [680, 8.6], [922, 9.9], [1396, 9.4]], NOW_TOL: 0.7,
+};
+let ng = 0; const rows = [];
+const ok = (n, c, ref, v) => { if (!c) ng++; rows.push([n, ref, v, c ? 'OK' : 'NG']); };
+const polyD = (P, x, z) => { let ins = false, d = 1e9; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i];
+  if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) ins = !ins;
+  const dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz, t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l)) : 0; d = Math.min(d, Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)); } return ins ? -d : d; };
+const area = (P) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a / 2); };
+// 縁の点(角と、辺の 2m ごと)
+const rim = (P) => { const R = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2)); for (let k = 0; k < n; k++) R.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } return R; };
+const half = (s, off) => Math.max(s > X.DECK_END ? X.cutHalf(s, off < 0 ? -1 : 1) : X.deckHalf(s), off < 0 && s < X.MNT.end ? X.MNT.out(s) : 0);
+const B = X.CITY.buildings, T = X.CITY.trees, at = (x, z) => '(' + x.toFixed(0) + ',' + z.toFixed(0) + ')';
+// 道路の面を 40m の格子に
+const CELL = 40, G = new Map(); const roads = X.ROADS_PL.filter((R) => !(R.k === 2 && R.sec === 2));
+for (const R of roads) for (let a = Math.floor(R.bb[0] / CELL); a <= Math.floor(R.bb[1] / CELL); a++) for (let b = Math.floor(R.bb[2] / CELL); b <= Math.floor(R.bb[3] / CELL); b++) { const k = a + ',' + b; if (!G.has(k)) G.set(k, []); G.get(k).push(R); }
+const roadD = (x, z) => { let d = 9; for (const R of G.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) || []) if (x > R.bb[0] - 3 && x < R.bb[1] + 3 && z > R.bb[2] - 3 && z < R.bb[3] + 3) d = Math.min(d, polyD(R.P, x, z)); return d; };
+
+ok('建物の数・木の数', B.length >= REF.BLD && T.length >= REF.TREE, '≥' + REF.BLD + '棟・≥' + REF.TREE + '本', B.length + '棟・' + T.length + '本');
+{ // 建物:京急の構造物・JR の線路・道路・デッキ・水面・地表
+  let bk = null, mk = 99, nj = 0, bj = null, nr = 0, br = null, bd = null, bw = null, bb = null, up = 0, nw = 0;
+  for (const b of B) { if (!b.poly) continue; let jr = false, rd = 0, g = 1e9;
+    for (const p of rim(b.poly)) { const q = X.prjXY(p[0], p[1]);
+      if (q.s > X.DOM.x0 && q.s < X.DOM.x1) { const m = Math.abs(q.off) - half(q.s, q.off); if (m < mk) { mk = m; bk = at(p[0], p[1]) + ' s=' + q.s.toFixed(0); }
+        for (const d of X.SG_DECK) if (d.inside(q.s, q.off, -0.5) && !bd) bd = d.kind + ' ' + at(p[0], p[1]); }
+      const h = X.jrAt(p[0], p[1], REF.JR); if (h) jr = true;
+      rd = Math.min(rd, roadD(p[0], p[1])); g = Math.min(g, X.terH(p[0], p[1])); }
+    if (jr) { nj++; bj = bj || at(b.x, b.z); }
+    if (rd < -REF.ROAD_IN) { nr++; br = br || at(b.x, b.z) + ' ' + rd.toFixed(2) + 'm'; }
+    if (X.waterHit(b.x, b.z, 0)) { nw++; bw = bw || at(b.x, b.z); }
+    if (b.base !== undefined) { up = Math.max(up, b.base - g); if (b.base - g > REF.BASE && !bb) bb = at(b.x, b.z) + ' ' + (b.base - g).toFixed(2) + 'm'; } }
+  ok('建物が京急の構造物に掛からない', mk >= REF.BAND, '縁から ≥' + REF.BAND + 'm', mk.toFixed(2) + 'm ' + bk);
+  ok('建物が JR 等の線路に掛からない', nj <= REF.JR_BAD * B.length, '線路の中心から ' + REF.JR + 'm・食い違い ≤' + REF.JR_BAD * 100 + '%', nj + '棟 ' + (bj || ''));
+  ok('建物が道路の上に無い', nr === 0, '食い込み ≤' + REF.ROAD_IN + 'm', nr + '棟 ' + (br || ''));
+  ok('建物がデッキ・自由通路に重ならない', !bd, '0棟', bd || '0棟'); ok('建物が水面の上に無い', nw <= REF.WATER, '≤' + REF.WATER + '棟', nw + '棟 ' + (bw || ''));
+  ok('建物が地表から浮かない', !bb, '≤' + REF.BASE + 'm', bb || '最大 ' + up.toFixed(2) + 'm');
+}
+{ // 木
+  let k = null, j = null, r = null, b2 = null, h = 0; const BG = new Map();
+  for (const b of B) if (b.poly) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of b.poly) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
+    for (let a = Math.floor(x0 / CELL); a <= Math.floor(x1 / CELL); a++) for (let c = Math.floor(z0 / CELL); c <= Math.floor(z1 / CELL); c++) { const q = a + ',' + c; if (!BG.has(q)) BG.set(q, []); BG.get(q).push(b); } }
+  for (const t of T) { const q = X.prjXY(t.x, t.z);
+    if (q.s > X.DOM.x0 && q.s < X.DOM.x1 && Math.abs(q.off) - t.r < half(q.s, q.off) && !k) k = at(t.x, t.z) + ' s=' + q.s.toFixed(0) + ' off=' + q.off.toFixed(1);
+    if (X.jrAt(t.x, t.z, 1.8) && !j) j = at(t.x, t.z);
+    if (!/桜|街路樹/.test(t.kind) && roadD(t.x, t.z) < -0.3 && !r) r = t.kind + at(t.x, t.z);
+    for (const b of BG.get(Math.floor(t.x / CELL) + ',' + Math.floor(t.z / CELL)) || []) if (polyD(b.poly, t.x, t.z) < 0 && !b2) b2 = t.kind + at(t.x, t.z);
+    if (t.y !== undefined) h = Math.max(h, Math.abs(t.y - X.terH(t.x, t.z))); }
+  ok('木が京急・JR の線路に掛からない', !k && !j, '0本', k || j || '0本'); ok('木の幹が道路・建物の中に無い', !r && !b2, '0本(街路樹・桜は道路の縁)', r || b2 || '0本');
+  ok('木が地表に立つ', h <= 0.4, '≤0.4m', h.toFixed(2) + 'm');
+}
+{ // 自動車:道路の上・柱に当たらない・左側通行・向き・高さ・京急の地平区間に入らない
+  const C = X.RD_CARS, M = C.meshes || {}, nk = (k) => C.filter((c) => c.kind === k).length;
+  ok('自動車の台数・車種', C.length >= REF.CAR.N && X.RD_LANES.length >= REF.CAR.LANE && nk('truck') >= REF.CAR.TRUCK && nk('bus') >= REF.CAR.BUS, '≥' + REF.CAR.N + '台・≥' + REF.CAR.LANE + '車線・トラックとバス 各 ≥3', C.length + '台・' + X.RD_LANES.length + '車線・トラック ' + nk('truck') + '・バス ' + nk('bus'));
+  X.carsDraw(true); const pos = (c) => { const q = M[c.kind].mats[c.mi], Q = q.q; return { x: q.p.x, y: q.p.y, z: q.p.z, hx: 1 - 2 * (Q.y * Q.y + Q.z * Q.z), hz: 2 * (Q.x * Q.z - Q.w * Q.y) }; };
+  const cols = []; for (const c of X.VIA_COLS) for (const o of c.offs) { const f = X.frame(c.s, o); cols.push([f.x, f.z]); } for (const c of X.MNT.cols) { const f = X.frame(c.s, c.o); cols.push([f.x, f.z]); }
+  let bad = null, L = 0, R = 0, hw = 0, dy = 0, gr = null, ov = null; let prev = C.map(pos);
+  for (let k = 0; k < 180 && !bad; k++) { X.stepRoadCars(0.5); X.carsDraw(true); const P = C.map(pos);
+    P.forEach((q, i) => { if (bad) return; const c = C[i], v = prev[i], dx = q.x - v.x, dz = q.z - v.z, d = Math.hypot(dx, dz), pj = X.prjXY(q.x, q.z);
+      const onB = X.BRG.some((b) => q.x > b.bb[0] - 3 && q.x < b.bb[1] + 3 && q.z > b.bb[2] - 3 && q.z < b.bb[3] + 3);
+      if (!onB && roadD(q.x, q.z) > 0.25) bad = '道路の外 ' + at(q.x, q.z); if (cols.some((p) => Math.hypot(p[0] - q.x, p[1] - q.z) < REF.CAR.COL)) bad = '柱に近い ' + at(q.x, q.z);
+      if (pj.s > X.GRD_S && pj.s < X.DOM.x1 && Math.abs(pj.off) < half(pj.s, pj.off) + 0.5 && !gr) gr = 's=' + pj.s.toFixed(0) + ' off=' + pj.off.toFixed(1);
+      { const l = Math.hypot(q.hx, q.hz) || 1, w = c.L * 0.31, e = [-1, 1].map((s) => X.surfH(q.x + q.hx / l * w * s, q.z + q.hz / l * w * s)); dy = Math.max(dy, Math.min(Math.abs(q.y - X.surfH(q.x, q.z)), Math.abs(q.y - (e[0] + e[1]) / 2))); }   // 長い車は前後の車輪の所の路面の平均に載る
+      if (d > 0.5 && d < 20) { hw = Math.max(hw, Math.acos(Math.max(-1, Math.min(1, (dx * q.hx + dz * q.hz) / d / Math.hypot(q.hx, q.hz)))) * 57.3);
+        if (c.lane.off > 0) { let px, pz; if (c.lane.kind === '並') { const f = X.frame(pj.s, c.lane.oc(pj.s)); px = q.x - f.x; pz = q.z - f.z; } else { const l = c.lane, t = (q.x - l.cx) * l.dx + (q.z - l.cz) * l.dz; px = q.x - l.cx - l.dx * t; pz = q.z - l.cz - l.dz * t; } if (px * dz - pz * dx > 0) L++; else R++; } } });
+    if (!ov) for (const l of X.RD_LANES) { const A = P.filter((_, i) => C[i].lane === l), D = C.filter((c) => c.lane === l); for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) { const d = Math.hypot(A[i].x - A[j].x, A[i].z - A[j].z); if (d > 0.01 && d < (D[i].L + D[j].L) / 2 + 0.9) ov = d.toFixed(1) + 'm ' + at(A[i].x, A[i].z); } }
+    prev = P; }
+  ok('自動車が道路の上・柱に当たらない', !bad, '90秒', bad || C.length + '台×180回'); ok('自動車が京急の地平区間に入らない', !gr, '0回', gr || '0回'); ok('左側通行・重ならない', L > 500 && !R && !ov, '右側 0', '左 ' + L + '・右 ' + R + (ov ? '・重なり ' + ov : ''));
+  ok('自動車の向き・高さ', hw <= REF.CAR.HEAD && dy <= 0.6, '≤' + REF.CAR.HEAD + '°・路面から ≤0.6m', hw.toFixed(1) + '°・' + dy.toFixed(2) + 'm');
+}
+{ // 歩く人
+  const P = X.PEDS; let bad = null, mv = 0, h = 0, gr = null; const p0 = P.map(X.pedPos); for (let k = 0; k < 60; k++) { X.stepPeds(1);
+    for (const m of P) { const q = X.pedPos(m), f = m.sw.f(m.u), lat = (q.x - f.x) * f.fz - (q.z - f.z) * f.fx, j = X.prjXY(q.x, q.z); if (Math.abs(lat) > m.sw.w / 2 + 1e-3 || !(m.sw.seg || []).some((s) => m.u >= s[0] - 0.01 && m.u <= s[1] + 0.01)) bad = bad || '歩道の外 ' + at(q.x, q.z);
+      h = Math.max(h, Math.abs(q.y - X.surfH(q.x, q.z))); if (j.s > X.GRD_S && j.s < X.DOM.x1 && Math.abs(j.off) < half(j.s, j.off) && !gr) gr = 's=' + j.s.toFixed(0) + ' off=' + j.off.toFixed(1); } }
+  P.forEach((m, i) => { const q = X.pedPos(m); if (Math.hypot(q.x - p0[i].x, q.z - p0[i].z) > 1) mv++; });
+  ok('歩道を人が歩く', P.length >= REF.PED.N && !bad && mv > 0.85 * P.length, '≥' + REF.PED.N + '人・歩道の幅の内', P.length + '人・動いた ' + mv + (bad ? ' ' + bad : '')); ok('歩く人の高さ・地平区間に入らない', h <= REF.PED.STEP && !gr, '≤' + REF.PED.STEP + 'm・0回', h.toFixed(2) + 'm・' + (gr || '0回'));
+}
+{ // 再開発(計画):敷地の面積・高さ・階数・切り替え
+  const S = X.PLAN.SITES, b = [], a = []; for (const k in REF.PLAN) { const s = S[k], r = REF.PLAN[k]; if (!s) { b.push(k + ' が無い'); continue; } const m = s.b.reduce((p, q) => q.h > p.h ? q : p), A = area(s.site), e = A / r[0] - 1; a.push(k + ' ' + (e * 100).toFixed(1) + '%');
+    if (Math.abs(e) > REF.AREA) b.push(k + ' 面積 ' + A.toFixed(0)); if (Math.abs(s.tp + m.h - r[1]) > REF.TOP || m.st !== r[2]) b.push(k + ' 高さ ' + (s.tp + m.h) + ' ' + m.st + '階'); for (const q of s.b) for (const p of q.P) if (polyD(s.site, p[0], p[1]) > 2) b.push(k + ' の建物が敷地の外'); }
+  ok('再開発の敷地の面積・高さ・階数', !b.length, '公表の面積 ±' + REF.AREA * 100 + '%・高さ・階数が一致', b[0] || a.join(' '));
+  const st = X.PLAN.ST, c = []; for (const k in REF.ST) { const q = st.find((r) => r[0] === k); if (!q || Math.abs(q[6] - 0 - REF.ST[k][0]) > 5 && Math.abs(q[6] - q[5] - REF.ST[k][0]) > 5) c.push(k + ' 高さ'); }
+  ok('品川駅街区の高さ', !c.length, '公表 150・150・47m(±5m)', c[0] || '一致');
+  const vis = () => { const v = { plan: 0, old: 0 }; X.camera.position.set(-300, 120, -1400); X.cityLod(); for (const C of X.CITY_LODS) if (C.set) for (const m of C.m) if (m && m.visible) v[C.set]++; return v; };
+  X.PLAN.set(false); const o = vis(); X.PLAN.set(true); const n = vis(); X.PLAN.set(false); const e = vis();
+  ok('再開発 ON/OFF', o.plan === 0 && o.old > 0 && n.plan > 0 && n.old === 0 && e.plan === 0 && e.old > 0, 'ON=計画だけ・OFF=現況だけ', 'OFF 計画' + o.plan + '/現況' + o.old + '・ON 計画' + n.plan + '/現況' + n.old);
+}
+{ // 現況の重ね
+  const L = X.NOWV.L.map((p) => { const q = X.prjXY(p[0], p[1]); return [q.s, p[2], q.off]; }); let w = 0; const o = [];
+  for (const [s, tp] of REF.NOW) { const p = L.reduce((a, b) => Math.abs(b[0] - s) < Math.abs(a[0] - s) ? b : a), d = p[1] - tp; o.push(d.toFixed(2)); w = Math.max(w, Math.abs(d)); }
+  ok('現況の線路の高さ(点群)', w <= REF.NOW_TOL && L.length > 80, '±' + REF.NOW_TOL + 'm', o.join(' ') + 'm・' + L.length + '点'); ok('現況の重ねは既定で出ない・ホーム2駅', X.NOWV.grp && !X.NOWV.grp.visible && X.NOWV.plat.length === 2, '非表示', X.NOWV.grp ? (X.NOWV.grp.visible ? '表示' : '非表示') + '・' + X.NOWV.plat.join('・') : '無い');
+}
+const w = (t, n) => { t = String(t); let l = 0; for (const ch of t) l += ch.charCodeAt(0) > 255 ? 2 : 1; return t + ' '.repeat(Math.max(1, n - l)); };
+for (const r of rows) console.log(w(r[0], 40) + w(r[1], 58) + w(r[2], 56) + r[3]);
+console.log(ng ? 'RESULT: FAIL(' + ng + '項目NG)' : 'RESULT: PASS'); process.exit(ng ? 1 : 0);

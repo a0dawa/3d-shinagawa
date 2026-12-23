@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""全チェックポイント(品川版 ①〜⑮。京王の verify_all.py を取り込み)を実行する。既定は並べて走らせる(2026-12)。
+"""全チェックポイント(品川版 ①〜⑰。京王の verify_all.py を取り込み)を実行する。既定は並べて走らせる(2026-12)。
 
    使い方: python3 tools/verify_all.py [keikyu_shinagawa_3d.html] [--jobs N] [--only 6,11-13] [--failfast] [--keep]
            (bash tools/verify_all.sh は同じ引数でこれを呼ぶ)
@@ -45,11 +45,13 @@ STEPS = [
     (13, '路面標示(交差点・横断歩道・停止線・信号の周期・ガードパイプ)', ['node', 'tools/verify_marks.js', '{html}'], 15, 1.0),
     # 地理院のサーバーに繋がらなければ SKIP
     (14, '地形の標高 ⇄ 国土地理院 DEM5A(基準面のずれ・RMSE・95%点)', ['bash', '-c', 'node tools/terrain_points.js "$1" --n 800 > "$TMPDIR/p.json" && python3 -I tools/terrain_vs_gsi.py "$TMPDIR/p.json" --bin 100 --check', '-', '{html}'], 20, 1.0),
-    (15, 'JR 等の線路・道路橋・ホーム・架線柱・列車', ['node', 'tools/verify_jr.js', '{html}'], 10, 1.0),
+    (15, 'JR 等の線路・分岐器・道路橋・ホームと人・架線柱・列車', ['node', 'tools/verify_jr.js', '{html}'], 10, 1.0),
+    (16, '高架の桁幅・架線・架線柱・掘割', ['node', 'tools/verify_line21.js', '{html}'], 10, 1.0),
+    (17, '街並み・自動車・歩く人・再開発・現況の重ね', ['node', 'tools/verify_city21.js', '{html}'], 10, 1.0),
 ]
 GATE = (1, 2)          # 落ちたらほかも全部落ちる段(構文・スタブ実行)
 N_ALL = len(STEPS)
-MARK = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮'
+MARK = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰'
 
 
 def fmt(sec):
