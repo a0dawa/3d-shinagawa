@@ -998,7 +998,7 @@ const bldgSpan=st=>{const r=BLDG_AT[st.n]||[-STA_BLDG_HALF,STA_BLDG_HALF];return
 const STAIR_AT={};
 /* 橋上駅舎の中心のずらし[m](ホームの中ほどから)。品川は JR 品川駅の人工地盤(国土地理院の線路上空の建物。s≈1363〜1465)の
    中ほど(s≈1414)に合わせて横浜方へ16m(推定)。ここから東西自由通路が東の JR 側・西の国道15号上空のデッキへ延びる */
-const CONC_AT={'品川':-16}, CONC_HALF=18;
+const CONC_AT={'品川':-16}, CONC_HALF=18, FREE_HALF=11;   // FREE_HALF=中央自由通路の半幅[m](幅 約22m。駅街区の配置図から。s 1403〜1425)
 const CONC_EXT={};   // 橋上駅舎の範囲の登録簿 {pq,o0,o1,yF}(7章。品川の自由通路の延伸が使う)
 const CONC_CUT=7.02;
 const concMid=st=>{const r=platRange(st);return (r[0]+r[1])/2+(CONC_AT[st.n]||0);};
@@ -4527,13 +4527,16 @@ function concourse(S,st,s0,s1,o0,o1,y,yF,cols){
   const mg=S.mg, yB=yF-0.34, i=STA.indexOf(st), c=(o0+o1)/2, hw=(o1-o0)/2;           // 床の厚さ 0.34m
   mg.col(0xc9ccd0).cbox(SV,s0,s1,c,hw,yB,yF,{tag:'橋上駅舎'});                              // 床
   mg.col(0xe8e9e6).cbox(SV,s0,s1,c,hw+0.6,yF+3.3,yF+3.55,{tag:'橋上駅舎'});                // 屋根
-  for(const o of[o0,o1]){
-    mg.col(st.c).cbox(SV,s0,s1,o,0.12,yF,yF+0.9).col(0xdfe1e3).cbox(SV,s0,s1,o,0.12,yF+2.8,yF+3.3);
-    vS(mg,MAT.glass,s0,s1,o,yF+0.9,yF+2.8,o>c?1:-1);
+  const m0=(s0+s1)/2, FW=st.t==='quad'?FREE_HALF:0;                                  // 品川は中央自由通路(東西)の幅だけ東西の壁を空ける
+  for(const o of[o0,o1]) for(const [a,b] of(FW?[[s0,m0-FW],[m0+FW,s1]]:[[s0,s1]])){
+    mg.col(st.c).cbox(SV,a,b,o,0.12,yF,yF+0.9).col(0xdfe1e3).cbox(SV,a,b,o,0.12,yF+2.8,yF+3.3);
+    vS(mg,MAT.glass,a,b,o,yF+0.9,yF+2.8,o>c?1:-1);
   }
   roofFit(S,s0,s1,o0-0.6,o1+0.6,yF+3.55);
   const P=(s,o,yy)=>{const q=frame(s,o);return [q.x,yy,q.z];};
-  for(const s of[s0,s1]) mg.face(MAT.glass,[P(s,o0,yF),P(s,o1,yF),P(s,o1,yF+3.3),P(s,o0,yF+3.3)],mg.axes(s,0).t);
+  for(const s of[s0,s1]){ const W=FW?STAIRS.filter(w=>w.st===st&&w.up&&(Math.abs(w.s0-s)<0.1||Math.abs(w.s1-s)<0.1)).sort((p,q)=>p.o0-q.o0):[]; let a=o0;
+    for(const w of W.concat([{o0:o1,o1:o1}])){ if(w.o0-a>0.05) mg.face(MAT.glass,[P(s,a,yF),P(s,w.o0,yF),P(s,w.o0,yF+3.3),P(s,a,yF+3.3)],mg.axes(s,0).t);
+      if(w.o1>w.o0) mg.face(MAT.glass,[P(s,w.o0,yF+2.7),P(s,w.o1,yF+2.7),P(s,w.o1,yF+3.3),P(s,w.o0,yF+3.3)],mg.axes(s,0).t); a=w.o1; } }           // 階段の口は空ける
   for(const q of cols) for(const s of q.s) mg.col(0xd9dbdd).box(SV,s,q.o,q.y,yB,0.6,0.6,{skip:'-y',tag:'橋上駅舎の柱'});
   for(const sg of[-1,1]) signQuad(mg,3*i+2,(s0+s1)/2,sg>0?o1+0.13:o0-0.13,yF+2.85,yF+3.25,6.0,sg);
 }
@@ -4789,8 +4792,8 @@ for(const s of STA){
     platDetail(S,x0,x1,pc,hw,y,{lampY:lampY},sh);
     for(const w of wells){(up?stairUp(S,w,y,yF):stairWell(S,w,y));lifts.push(w);STAIRS.push({st:s,kind:'階段',up:up,dir:w.dir,s0:w.s0,s1:w.s1,o0:w.o0,o1:w.o1,yF:up?yF:null});}
     if(!narrow){                                     // エレベーターは2つの階段の間(柱と柱の間)
-      const es=SA?pm+SA.ev:pq+STD.COLP/2;
-      elevator(S,es,wc,y,s.c,up?yF-(y+STD.PLAT):0);
+      const es=SA?pm+SA.ev:s.t==='quad'?pq+14.6:pq+STD.COLP/2;          // 品川は北の改札の中(自由通路の外)
+      elevator(S,es,wc,y,s.c,up?yF-(y+STD.PLAT)-(s.t==='quad'?0.62:0):0);      // 品川は上の箱がコンコースの床から出ないように
       lifts.push({s0:es-1,s1:es+1});
       STAIRS.push({st:s,kind:'エレベーター',s0:es-1,s1:es+1,o0:wc-1,o1:wc+1});
     }
@@ -4825,7 +4828,8 @@ for(const s of STA){
       for(let r=x0+5;r<x1-4;r+=5.25){const A=S.md.axes(r,pcs(r));
         S.md.col(0x9aa1a8).tube(SV,[A.f.x,ry1,A.f.z],[A.f.x,y+STD.CEIL,A.f.z],0.025,4);}
     }
-    S.md.col(0xf6f5ee); hS(S.md,SV,x0+5,x1-5,q=>pcs(q)-0.09,q=>pcs(q)+0.09,ry0-0.02,false);   // 照明の帯
+    S.md.col(0xf6f5ee); { let a=x0+5; for(const w of(up?wells.slice().sort((p,q)=>p.s0-q.s0):[]).concat([{s0:x1-5,s1:x1}])){ if(w.s0-a>0.5) hS(S.md,SV,a,w.s0,q=>pcs(q)-0.09,q=>pcs(q)+0.09,ry0-0.02,false); a=w.s1; } }   // 上り階段の所は切る(段の上を突き抜けていた)
+       // 照明の帯
     { // 天井の照明器具の列(2026-12。tokyo-subway-simulator の canopy() の器具の列を参考):帯の両脇に 3.5m おき・長さ 1.4m の器具(枠と光る面)
       const yC=big?y+STD.CEIL:y+STD.CAN0, dx=Math.min(hw*0.55,1.9);
       for(let r=x0+6;r<x1-6;r+=3.5) for(const k of[-1,1]){
@@ -5597,6 +5601,14 @@ NK.inC4=(s,o,r)=>o>NK.C.o0-r&&o<NK.C.o1+r&&s>NK.lin(NK.C.S,o)-r&&s<NK.lin(NK.C.N
 NK.inR=(s,o,r)=>s>1616-r&&s<1762+r&&o>NK.lin(NK.R.map(q=>[q[0],q[1]]),s)-r&&o<NK.lin(NK.R.map(q=>[q[0],q[2]]),s)+r;
 NK.inside=(s,o,r)=>polyDist(NK.T,s,o)<r||polyDist(NK.P,s,o)<r||polyDist(NK.B,s,o)<r||NK.inR(s,o,r)||NK.inC4(s,o,r);
 KEEP.push({k:'f', fn:NK.inside});
+/* ---- 北品川駅の駅前広場(品川区画街路第7号線。2026-12-24)---- 座標は [s, off]。
+   公表:取付道路 延長 約140m・幅員 6〜8m、駅前広場 約2,300m²。西側=タクシー・身体の不自由な方の乗降場、東側=歩行者広場(品川区の都市計画案の説明)。
+   図:区域の形=品川区議会 建設委員会資料(平成31年1月)5頁の計画図(縮尺 5.46画素/m)。現況の京急の線路・国道15号の縁・踏切道の縁に重ねて世界座標にした(±3m)。
+   推定:車路・島・上屋・木・舗装の模様・車と人 */
+const KB={P:[[699,-24.9],[667,-21.7],[667,-16.1],[638,-13.3],[634,-12.1],[639,7.1],[669,3.7],[680,28.6],[674,31.3],[668,17.2],[633,29.3],[619,-20.7],[666,-38.5],[666,-34.2],[687,-35.5],[699,-31.6]],
+  R:[[827,-35.5],[828,-26.9],[807,-17.4],[779,-20.7],[733,-25.7],[719,-26.5],[699,-24.9],[699,-31.6],[719,-32.7],[734,-32.2],[753,-29.5],[802,-24.2]],trees:[],cars:[],ppl:[],h:0.10};
+KB.inside=(s,o,r)=>s>600&&s<840&&(polyDist(KB.P,s,o)<r||polyDist(KB.R,s,o)<r);
+KEEP.push({k:'f', fn:KB.inside});
 // 品川の東西自由通路(延伸)・西口駅前広場デッキ(7章 SG_DECK)と重なる所には建物・木を置かない(国土地理院の建物は現況。推定の計画に合わせて外す)
 for(const d of SG_DECK) KEEP.push({k:'f', fn:d.inside});
 keepRect((600+MNT.end)/2,(MNT.end-600)/2+1,-11.6,4.4);       // 北品川の保守線の床版の下(2b章 MNT)
@@ -7084,6 +7096,81 @@ const NOWV={grp:null,plat:[],L:[[-299.3,-1705.0,3.4],[-299.1,-1685.0,4.0],[-298.
       for(const sg of[-1,1]) jrQuad(W,P(s,sg*(HW-0.3),yF),P(e,sg*(HW-0.3),yF),P(e,sg*(HW-0.3),yF+3.4),P(s,sg*(HW-0.3),yF+3.4),n.map(v=>v*sg),0xffffff); }
     if(Math.round((s-a)/8)%2===0){ const t=[Math.cos(f0.a),Math.sin(f0.a)]; for(const o of[-HW+0.45,HW-0.45].concat(STAIRS.some(w=>w.st===st&&s>w.s0-2&&s<w.s1+2)||hole?[]:[-6.4,6.4])){ const f=frame(s,o); jrBox(B,f.x,f.z,t[0],t[1],0.45,0.42,Math.abs(o)<10?y0+1.1:terH(f.x,f.z)-0.3,yF-0.8,0xbfc0bc); if(!hole) jrBox(B,f.x,f.z,t[0],t[1],0.4,0.4,yF,yF+3.6,0xd4d5d1); } } }
   const m=new THREE.Mesh(facesGeo(B.P,B.N,B.I,B.C),M(0xffffff,{vertexColors:true})), g=new THREE.Mesh(facesGeo(W.P,W.N,W.I),MAT.glass); m.name='コンコース階(再開発)'; m.castShadow=m.receiveShadow=true; G.add(m); G.add(g); G.visible=false; scene.add(G); PLAN.grp=G; }
+/* ---- 8a-11 北品川駅の駅前広場(KB。8章の始め)---- */
+{ const B=jrB(), W=(s,o)=>{const f=frame(s,o);return [f.x,f.z];}, Y=(x,z)=>terH(x,z)+ROAD_Y[1]+KB.h, hh=(k,v)=>{const x=Math.sin(k*61.7+v*23.9)*43758.5453;return x-Math.floor(x);};
+  // 面:多角形の三角形を 5m 以下に割って地面に沿わせる。dy=路面からの高さ
+  const fill=(P,hex,dy)=>{ const T=earTri(P).map(t=>t.map(i=>P[i])); while(T.length){ const t=T.pop(), L=[0,1,2].map(i=>Math.hypot(t[i][0]-t[(i+1)%3][0],t[i][1]-t[(i+1)%3][1])), m=L.indexOf(Math.max(...L)); if(L[m]>5){ const a=t[m], b=t[(m+1)%3], c=t[(m+2)%3], q=[(a[0]+b[0])/2,(a[1]+b[1])/2]; T.push([a,q,c],[q,b,c]); continue; }
+      const v=t.map(q=>{const w=W(q[0],q[1]);return [w[0],Y(w[0],w[1])+dy,w[1]];}); jrQuad(B,v[0],v[1],v[2],v[2],[0,1,0],hex); } };
+  const box=(s,o,ls,lo,y0,y1,hex,bot)=>{ const f=frame(s,o), y=Y(f.x,f.z); jrBox(B,f.x,f.z,Math.cos(f.a),Math.sin(f.a),ls/2,lo/2,y+y0,y+y1,hex,bot); };
+  fill(KB.P,0xc9c0af,0); fill(KB.R,0x6b7075,0);
+  // 縁石:取付道路の両縁と白線
+  for(const [a,b] of[[6,5],[5,4],[4,3],[3,2],[2,1],[7,8],[8,9],[9,10],[10,11],[11,0]]){ const p=KB.R[a], q=KB.R[b], n=Math.max(1,Math.round(Math.hypot(q[0]-p[0],q[1]-p[1])/6)); for(let k=0;k<n;k++){ const u=W(p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n), v=W(p[0]+(q[0]-p[0])*(k+1)/n,p[1]+(q[1]-p[1])*(k+1)/n), l=Math.hypot(v[0]-u[0],v[1]-u[1])||1, x=(u[0]+v[0])/2, z=(u[1]+v[1])/2; jrBox(B,x,z,(v[0]-u[0])/l,(v[1]-u[1])/l,l/2+0.05,0.1,Y(x,z)-0.1,Y(x,z)+0.15,0xc4c4bf); } }
+  for(let s=704;s<800;s+=9){ const o=s<734?-29:s<760?-27.5:-23; box(s,o,4.5,0.12,0.005,0.02,0xeeeeea); }
+  // 西側:車の乗降場(車路が島を回る)
+  fill([[699,-31.4],[699,-25.1],[688,-24],[668,-23.6],[648,-20.5],[643,-24],[644,-30],[652,-33.2],[667,-33.2],[687,-34.8]],0x6b7075,0.012);
+  const isl=[[655,-29.3],[680,-31],[684,-29.4],[680,-27.8],[656,-26.2],[652.5,-27.6]]; fill(isl,0xb9b3a4,0.16); fill(isl.map(p=>[667+(p[0]-667)*0.86,-28.8+(p[1]+28.8)*0.6]),0x6f9150,0.4); isl.forEach((p,i)=>{ const q=isl[(i+1)%6], u=W(...p), v=W(...q), l=Math.hypot(v[0]-u[0],v[1]-u[1]), x=(u[0]+v[0])/2, z=(u[1]+v[1])/2; jrBox(B,x,z,(v[0]-u[0])/l,(v[1]-u[1])/l,l/2,0.12,Y(x,z)-0.1,Y(x,z)+0.18,0xd2d2cc); });
+  for(let k=0;k<4;k++) for(const e of[0,1]) box(657+k*6.2+e*5.6,-32.2+k*-0.35,0.1,2.1,0.014,0.025,0xeeeeea);                             // タクシーの枠
+  box(660,-23.6,7,2.4,0.014,0.025,0x3f77b8); box(660,-23.6,1.1,1.1,0.026,0.032,0xf4f4f0);                                                  // 身体の不自由な方の乗降場(青い枠)
+  { const roof=(s,o,ls,lo)=>{ box(s,o,ls,lo,2.75,2.9,0x4a4f55,true); box(s,o,ls-0.4,lo-0.4,2.7,2.75,0xb98d5e,true); for(let q=-ls/2+0.8;q<=ls/2-0.7;q+=Math.max(3,(ls-1.6)/Math.round((ls-1.6)/4.5))) box(s+q,o+lo*0.3,0.14,0.14,0,2.72,0x5b6066); }; roof(660,-20.4,15,2.2); roof(646,-15.2,8,2.0); }     // 上屋(濃い灰と木目。駅舎の決定デザインに合わせた推定)
+  const car=(s,o,da,hex)=>{ KB.cars.push([s,o]); const f=frame(s,o), t=f.a+da, c=Math.cos(t), d=Math.sin(t), y=Y(f.x,f.z)+0.012; jrBox(B,f.x,f.z,c,d,2.25,0.85,y+0.3,y+0.8,hex); jrBox(B,f.x,f.z,c,d,1.25,0.78,y+0.8,y+1.32,0x20282d); jrBox(B,f.x,f.z,c,d,1.15,0.74,y+1.32,y+1.5,hex); for(const e of[-1.35,1.35]) jrBox(B,f.x+c*e,f.z+d*e,c,d,0.32,0.8,y+0.02,y+0.62,0x17191b); };
+  car(659.8,-32.4,-0.06,0x1c1f22); car(666,-32.7,-0.06,0x24304a); car(672.2,-33,-0.06,0x1c1f22); car(660,-23.8,0.1,0xe9eaea);
+  // 東側:歩行者広場(舗装の帯・木・ベンチ・照明)と、高架の下を抜ける通り道の点字ブロック
+  for(let k=0;k<9;k++){ const s=635+k*4; for(let o=8;o<28;o+=1) if(polyDist(KB.P,s,o)<-0.8) box(s,o,0.5,1.01,0.004,0.014,0x9f9685); }
+  for(let o=-19;o<27;o+=1) if(polyDist(KB.P,629.5,o)<-0.4) box(629.5,o,0.3,1.0,0.01,0.03,0xe2b93a);
+  for(const [s,o] of[[641,13],[648,20],[641,25],[655,12],[659,18],[651,9.5],[667,10.5],[628,-22],[636,-27],[634,-17.5],[647,-34.2]]) if(polyDist(KB.P,s,o)<-1.4){ KB.trees.push([s,o]); const f=frame(s,o), y=Y(f.x,f.z); box(s,o,2.6,2.6,0,0.42,0xb3a78f); box(s,o,2.2,2.2,0.4,0.5,0x6f9150); jrBox(B,f.x,f.z,1,0,0.1,0.1,y+0.4,y+2.9,0x6a4f3a);
+    const RG=[[2.4,0.5],[3.1,1.5],[4.2,1.8],[5.2,1.25],[5.8,0.3]], v=(q,a)=>[f.x+q[1]*Math.cos(a),y+q[0],f.z+q[1]*Math.sin(a)]; for(let r=0;r<4;r++) for(let i=0;i<7;i++){ const a0=i*0.8976+s, a1=a0+0.8976, m=(a0+a1)/2, u=(RG[r][1]-RG[r+1][1])/(RG[r+1][0]-RG[r][0]); jrQuad(B,v(RG[r],a0),v(RG[r],a1),v(RG[r+1],a1),v(RG[r+1],a0),[Math.cos(m),u,Math.sin(m)].map(q=>q/Math.hypot(1,u)),[0x4a7a3b,0x548540,0x5f9349,0x6a9d52][r]); }
+    if(o>0){ box(s,o+1.75,2.2,0.42,0.38,0.46,0x9a6f45); box(s,o+1.75,2.0,0.2,0,0.38,0x70777b); } }
+  for(const [s,o] of[[637,20],[652,16],[663,12],[640,-30],[650,-17],[690,-24.6],[720,-25.8],[750,-23.8]]){ box(s,o,0.14,0.14,0,4.6,0x4a4f55); box(s,o,0.7,0.24,4.55,4.68,0xf6f1de,true); }
+  for(let k=0;k<600&&KB.ppl.length<46;k++){ const s=622+hh(k,1)*56, o=-21+hh(k,2)*50; if(polyDist(KB.P,s,o)>-1.2||(o<-19&&s>640)||Math.abs(o)<9&&s>634||KB.trees.some(t=>Math.abs(t[0]-s)<1.8&&Math.abs(t[1]-o)<2.6)||KB.ppl.some(q=>Math.hypot(q[0]-s,q[1]-o)<1)||VIA_COLS.some(c=>Math.abs(c.s-s)<1.4&&c.offs.some(e=>Math.abs(e-o)<1.4))) continue; KB.ppl.push([s,o,hh(k,3)*6.28]); }
+  KB.Y=Y; const g=facesGeo(B.P,B.N,B.I,B.C), m=new THREE.Mesh(g,M(0xffffff,{vertexColors:true})); m.name='北品川駅の駅前広場'; m.receiveShadow=m.castShadow=true; scene.add(m); g.computeBoundingBox(); const q=g.boundingBox; lodAdd(m,{x0:q.min.x,x1:q.max.x,y0:q.min.y,y1:q.max.y,z0:q.min.z,z1:q.max.z},1600);
+}
+/* ---- 8a-10 品川駅のコンコースの内部(2026-12-24)---- 配置は「品川駅街区地区 都市再生特別地区(素案)の概要」p.2・8 の、中央自由通路(東西)の
+   南北の両側に京急の改札がある形。通路の幅 約22m は図から。改札機の数・窓口・券売機・店・床と天井の模様・案内の文字は推定(内装の公表資料は見つからない)。
+   自由通路(改札の外)=中央 ±11m、その南北の約7m が改札の中(階段・EV が着く) */
+const CONC_IN={gates:[],ppl:[],blocks:[],yF:0};           // 登録簿(検証用){gates:[s,off,幅],blocks:[s0,s1,o0,o1]}
+{ const st=STA_SG, B=jrB(), LT=jrB(), T={P:[],N:[],I:[],U:[]}, CE=CONC_EXT[st.n], yF=CE.yF, pq=CE.pq, oW=-26, oE=SG_DECK.find(d=>/東\)/.test(d.kind)).o1; CONC_IN.yF=yF;
+  const bx=(s0,s1,o0,o1,y0,y1,hex,Q,reg)=>{ const f=frame((s0+s1)/2,(o0+o1)/2); jrBox(Q||B,f.x,f.z,Math.cos(f.a),Math.sin(f.a),(s1-s0)/2,Math.abs(o1-o0)/2,yF+y0,yF+y1,hex,y0>0.5); if(reg) CONC_IN.blocks.push([s0,s1,Math.min(o0,o1),Math.max(o0,o1)]); };
+  // 案内の文字(1枚の画像を上から8段)
+  const cv=document.createElement('canvas'); cv.width=1024; cv.height=512; const g=cv.getContext('2d'), TX=[['#f4c51c','#151515','出口  西口・国道15号デッキ','West Exit'],['#f4c51c','#151515','JR線・東口(港南口)','JR Lines / East Exit'],['#143a7b','#fff','京急線 改札','Keikyu Line  Ticket Gates'],['#fff','#143a7b','羽田空港・横浜・三浦海岸 方面','for Haneda Airport / Yokohama'],['#fff','#143a7b','泉岳寺・浅草・成田空港 方面','for Sengakuji / Asakusa'],['#2b6d4f','#fff','きっぷうりば','Tickets'],['#143a7b','#fff','駅係員 窓口','Station Office'],['#0b0d10','#ffb23c','先発 快特   次発 普通   次々発 快特','']];
+  TX.forEach((t,i)=>{ g.fillStyle=t[0]; g.fillRect(0,i*64,1024,64); g.fillStyle=t[1]; g.textAlign='center'; g.textBaseline='middle'; g.font='bold 36px sans-serif'; g.fillText(t[2],512,i*64+(t[3]?24:33),980); if(t[3]){ g.font='17px sans-serif'; g.fillText(t[3],512,i*64+51,980); } });
+  // 看板:板の中心 (s,off)・面の向き d(±1)・沿う軸 ax('o'=線路を横切る向き/'s'=沿う向き)
+  const sign=(i,s,o,y,w,h,ax,both)=>{ const P=(u,v)=>{const f=ax==='o'?frame(s,o+u):frame(s+u,o); return [f.x,yF+v,f.z];}, f=frame(s,o), n0=ax==='o'?[Math.cos(f.a),0,Math.sin(f.a)]:[-Math.sin(f.a),0,Math.cos(f.a)];
+    for(const d of(both===undefined?[1,-1]:[both])){ const n=n0.map(v=>v*d), k=0.045, a=P(-w/2,y), b=P(w/2,y), r=[b[0]-a[0],0,b[2]-a[2]], flip=(r[0]*n[2]-r[2]*n[0])>0?1:-1;           // 読める向き(右向き=上×法線)
+      const q=[[-1,0],[1,0],[1,1],[-1,1]], b0=T.P.length/3; q.forEach(([u,v])=>{const p=P(u*w/2*flip,y+v*h); T.P.push(p[0]+n[0]*k,p[1],p[2]+n[2]*k);T.N.push(n[0],n[1],n[2]);T.U.push((u+1)/2,1-(i+1-v)/8);}); T.I.push(b0,b0+1,b0+2,b0,b0+2,b0+3); }
+    const hs=ax==='s'?w/2:0.04, ho=ax==='o'?w/2:0.04; bx(s-hs,s+hs,o-ho,o+ho,y-0.03,y+h+0.03,0x3b4147); };
+  const a=pq-CONC_HALF, b=pq+CONC_HALF, FH=FREE_HALF;
+  // 床:明るい石の板と濃い帯・通路の中央の点字ブロック・改札への分かれ
+  for(let o=oW+0.4;o<oE-0.4;o+=6) { const e=Math.min(o+5.6,oE-0.4), i=o>CE.o0&&e<CE.o1; bx(i?a+0.2:pq-FH-6.8,i?b-0.2:pq+FH+6.8,o,e,0.004,0.014,0xaaa69c); bx(pq-FH,pq+FH,e,Math.min(e+0.4,oE-0.3),0.004,0.016,0x7f7a71); }
+  for(const d of[-3.6,3.6]) bx(pq+d-0.15,pq+d+0.15,oW+0.8,oE-0.8,0.01,0.026,0xe2b93a);
+  for(const sg of[-1,1]) for(const o of[-8.9,8.9]) bx(Math.min(pq+sg*3.6,pq+sg*(FH+2)),Math.max(pq+sg*3.6,pq+sg*(FH+2)),o-0.15,o+0.15,0.01,0.026,0xe2b93a);
+  // 天井:木目のルーバーと光の帯
+  for(let o=oW+1;o<oE-1;o+=1.5) bx(pq-FH+0.4,pq+FH-0.4,o,o+0.16,3.02,3.26,0xc79c6b);
+  for(const d of[-7.5,0,7.5]) bx(pq+d-0.16,pq+d+0.16,oW+1,oE-1,2.99,3.03,0xffffff,LT);
+  for(const sg of[-1,1]) for(let o=CE.o0+2;o<CE.o1-1;o+=3) bx(pq+sg*14.6-2.2,pq+sg*14.6+2.2,o,o+0.25,3.24,3.28,0xffffff,LT);
+  // 柱(通路の両側)
+  for(const sg of[-1,1]) for(const o of[-22,-15.6,-3.9,3.9,15.6,21.5]) if(o>oW+1&&o<oE-1) bx(pq+sg*(FH-0.35)-0.35,pq+sg*(FH-0.35)+0.35,o-0.35,o+0.35,0,3.3,0xe6e3dc,null,true);
+  for(const sg of[-1,1]){ const s1=pq+sg*(FH+0.9), G=(s0,s2)=>[Math.min(s0,s2),Math.max(s0,s2)];             // 改札の線の中心
+    for(const c of[-9,9]){                                                                      // 階段の正面に改札機を8通路ずつ(1つは幅広)
+      let o=c-4.2; for(let k=0;k<9;k++){ bx(s1-0.85,s1+0.85,o-0.1,o+0.1,0,1.02,0xd4d8da,null,true); bx(s1-0.85,s1+0.85,o-0.11,o+0.11,1.02,1.06,0x30363b); for(const e of[-0.55,0.55]) bx(s1+e-0.12,s1+e+0.12,o-0.09,o+0.09,1.061,1.075,k%3===2?0xe0443a:0x3fa7e0,LT);
+        if(k<8){ const w=k===7?1.1:0.72; CONC_IN.gates.push([s1,o+0.1+(w)/2,w]); if(k%3===1) for(const e of[0,1]) bx(s1-0.02,s1+0.02,o+0.1+(e?w-0.24:0),o+0.1+(e?w:0.24),0.45,0.95,0xd43b34); o+=0.2+w; } }
+      const oe=o+0.1, os=c-4.3; bx(s1-0.05,s1+0.05,oe,c>0?13.9:-4.15,0,1.25,0x9fb4bd); if(c>0) bx(s1-0.05,s1+0.05,4.15,os,0,1.25,0x9fb4bd); else bx(s1-0.05,s1+0.05,-13.9,os,0,1.25,0x9fb4bd);                 // 改札機の脇の柵
+      sign(2,s1-sg*1.2,c,2.42,5.6,0.46,'o',-sg); sign(7,s1-sg*1.15,c,1.98,4.2,0.36,'o',-sg); sign(c<0?4:3,s1+sg*2.6,c,2.42,5.0,0.44,'o',-sg); sign(sg>0?1:0,s1+sg*1.3,c,2.42,4.4,0.42,'o',sg); }
+    // 中央:駅係員の窓口/きっぷうりば(券売機 5台)
+    { const [u,v]=G(pq+sg*(FH+0.1),pq+sg*(FH+5.6)); bx(u,v,-4.0,4.0,0,3.3,0xefece4,null,true); const w=pq+sg*(FH+0.1), q=(o0,o1,y0,y1,h,L)=>{const [m,n]=G(w-sg*0.06,w); bx(m,n,o0,o1,y0,y1,h,L);};
+      if(sg>0){ q(-3.6,-0.6,1.0,2.1,0xfff3d8,LT); q(-3.8,-0.4,0.86,1.0,0x9a6f45); q(0.4,3.4,0,2.25,0x59656c); } else for(let k=0;k<5;k++){ q(-3.7+k*1.5,-2.5+k*1.5,0.55,1.95,0x39424a); q(-3.55+k*1.5,-2.65+k*1.5,1.15,1.7,[0xbfe3f5,0xf6e6a8][k%2],LT); q(-3.7+k*1.5,-2.5+k*1.5,0,0.55,0xc9cdcf); }
+      sign(sg>0?6:5,w-sg*0.12,0,2.42,6.4,0.46,'o',-sg); }
+    // 両端:店(明るい棚とカウンター)
+    for(const e of[-1,1]){ const [u,v]=G(pq+sg*(FH+0.1),pq+sg*(FH+5.8)), [m,n]=[e*14.1,e*18.3]; for(const x of[u,v]) bx(x-0.06,x+0.06,Math.min(m,n),Math.max(m,n),2.5,3.3,e*sg>0?0x7a4a2c:0x2f5d50); bx(v-0.5+(sg<0?-5:0),v-0.1+(sg<0?-5:0),Math.min(m,n)+0.2,Math.max(m,n)-0.2,0,2.3,0xe8dfcc,null,true);
+      const w=pq+sg*(FH+0.7), [wa,wb]=G(w,w+sg*0.6); bx(wa,wb,Math.min(m,n)+0.4,Math.max(m,n)-1.4,0,0.95,0x9a6f45,null,true); for(let k=0;k<4;k++){ const x=pq+sg*(FH+5.05); bx(x-0.03,x+0.03,Math.min(m,n)+0.4,Math.max(m,n)-0.4,0.5+k*0.48,0.82+k*0.48,[0xf2b84b,0xe8e3d6,0xd8674a,0x86b56a][(k+(e>0?1:0))%4],LT); } }
+  }
+  // 自由通路の上の大きな案内と、エレベーターの上の階の囲い
+  for(const [o,i,d] of[[-14,0,1],[-3.5,1,-1],[13,1,-1],[3.5,0,1]]) sign(i,pq,o,2.42,7.2,0.5,'s',d);
+  for(const q of STAIRS) if(q.st===st&&q.kind==='エレベーター'){ for(const [x,y] of[[q.s0+0.04,q.o0+0.04],[q.s1-0.04,q.o0+0.04],[q.s0+0.04,q.o1-0.04],[q.s1-0.04,q.o1-0.04]]) bx(x-0.05,x+0.05,y-0.05,y+0.05,0,2.7,0xb9bec4); bx(q.s0,q.s1,q.o0,q.o1,2.55,2.75,0x5b6470,null,true); bx(q.s0-0.03,q.s0+0.02,(q.o0+q.o1)/2-0.5,(q.o0+q.o1)/2+0.5,0,2.1,0xc9cdd2); }
+  // 人の位置(通路を行き来する人・改札の中の人)。物から 0.45m 離す
+  { const h=(k,v)=>{const x=Math.sin(k*73.1+v*29.7)*43758.5453;return x-Math.floor(x);}; for(let k=0;k<900&&CONC_IN.ppl.length<95;k++){ const s=a+0.8+h(k,1)*(b-a-1.6), o=(Math.abs(s-pq)<FH?oW+1+h(k,2)*(oE-oW-2):-13+h(k,2)*26); if(CONC_IN.blocks.some(q=>s>q[0]-0.45&&s<q[1]+0.45&&o>q[2]-0.45&&o<q[3]+0.45)||Math.abs(Math.abs(s-pq)-FH-0.9)<1.3||CONC_IN.ppl.some(q=>Math.hypot(q[0]-s,q[1]-o)<0.8)) continue; CONC_IN.ppl.push([s,o,h(k,3)<0.75?(h(k,4)<0.5?1.57:-1.57):h(k,4)*6.28]); } }
+  const g1=facesGeo(B.P,B.N,B.I,B.C), mB=new THREE.Mesh(g1,M(0xffffff,{vertexColors:true,emissive:0x23221f})), mL=new THREE.Mesh(facesGeo(LT.P,LT.N,LT.I,LT.C),mkMat('MeshBasicMaterial',{vertexColors:true}));
+  const gT=facesGeo(T.P,T.N,T.I); gT.setAttribute('uv',new THREE.Float32BufferAttribute(T.U,2)); const mT=new THREE.Mesh(gT,mkMat('MeshBasicMaterial',{map:canvasTex(cv)})); mB.receiveShadow=true;
+  g1.computeBoundingBox(); const q=g1.boundingBox; [[mB,'コンコースの内部'],[mL,'コンコースの灯り'],[mT,'コンコースの案内']].forEach(([m,n])=>{ m.name=n; scene.add(m); lodAdd(m,{x0:q.min.x,x1:q.max.x,y0:q.min.y,y1:q.max.y,z0:q.min.z,z1:q.max.z},260); }); }
 /* ---- 8a-9 計画のビルの外装(2026-12-24)---- 箱(8章 PLAN。ガラスの面はシェーダ)の外に、完成イメージの部品を足す。要素は公表のイメージから、寸法・色・数は推定:
    A 地区(トヨタ・京急 2025-05-26):白い縦の羽根(裾が外へ広がる)・上から4分の1の彫り込みのテラスと斜めの帯・低層部の段々の緑
    B-1・D 地区(国家戦略特区 第30回分科会 資料1 p.1):細い銀色の縦桟と透ける頂部/階ごとの水平の帯と柱/濃いガラスと丸い角のバルコニー
@@ -10942,6 +11029,8 @@ if(GSR&&JRS.plats.length) quietRand(()=>{
       const s=v<w/2?-1:1, E=s<0?c[i].A:c[i].B, O=s<0?c[i].B:c[i].A, l=Math.hypot(E[0]-O[0],E[1]-O[1])||1;                                                              // 近い縁(線路)の方を向く
       put.push({x:x,y:p.Y[i]+(p.Y[i+1]-p.Y[i])*t,z:z,yaw:Math.atan2(-(E[1]-O[1])/l,(E[0]-O[0])/l)+(Math.random()-0.5)*0.5,look:personLook(),v:v,w:w}); }
     JRP.L.push(...put); }
+  for(const [s,o,a] of CONC_IN.ppl){ const f=frame(s,o); JRP.L.push({x:f.x,y:CONC_IN.yF+0.014,z:f.z,yaw:a+f.a,look:personLook(),cc:true}); }   // 品川駅のコンコース
+  for(const [s,o,a] of KB.ppl){ const f=frame(s,o); JRP.L.push({x:f.x,y:KB.Y(f.x,f.z)+0.01,z:f.z,yaw:a,look:personLook(),cc:true}); }                    // 北品川駅の駅前広場
   for(const [s,o,a] of NK.ppl){ const f=frame(s,o); JRP.L.push({x:f.x,y:NK.y2+0.15,z:f.z,yaw:a,look:personLook(),nk:true}); }        // 北口の歩行者広場
   JRP.near=peopleMesh([],'JRのホームの人',false,320); JRP.far=peopleMesh([],'JRのホームの人(遠く)',true,JRP.L.length);
   for(const im of[JRP.near,JRP.far]){ im.frustumCulled=false; im.count=0; im.visible=false; scene.add(im); } });

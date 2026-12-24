@@ -76,7 +76,7 @@ const pct = (a, p) => { const b = a.slice().sort((x, y) => x - y); return b[Math
   ok('ガードレールとレールの間', g0 >= REF.GUARD[0] && g1 <= REF.GUARD[1], REF.GUARD.join('〜') + 'm', g0.toFixed(3) + '〜' + g1.toFixed(3) + 'm'); ok('転てつ機が線路に掛からない', mc >= REF.MACHINE, '≥' + REF.MACHINE + 'm', mc.toFixed(2) + 'm');
 }
 { // ホームの人
-  const L = X.JRP.L.filter((m) => !m.nk); let e = 9, g = 9, h = 0, line = 9; for (const m of L) { e = Math.min(e, Math.min(m.v, m.w - m.v) / Math.min(1, m.w * 0.30 / REF.PEOPLE.EDGE) ); const q = X.jrAt(m.x, m.z, 4, true); if (q) line = Math.min(line, q.d); }
+  const L = X.JRP.L.filter((m) => !m.nk && !m.cc); let e = 9, g = 9, h = 0, line = 9; for (const m of L) { e = Math.min(e, Math.min(m.v, m.w - m.v) / Math.min(1, m.w * 0.30 / REF.PEOPLE.EDGE) ); const q = X.jrAt(m.x, m.z, 4, true); if (q) line = Math.min(line, q.d); }
   const S = L.slice().sort((a, b) => a.x - b.x); for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length && S[j].x - S[i].x < 1; j++) if (Math.abs(S[j].y - S[i].y) < 2) g = Math.min(g, Math.hypot(S[i].x - S[j].x, S[i].z - S[j].z));
   for (const m of L) { const p = JRS.plats.reduce((a, b) => { const f = (p) => Math.min(...p.c.map((c) => Math.hypot((c.A[0] + c.B[0]) / 2 - m.x, (c.A[1] + c.B[1]) / 2 - m.z))); return f(a) <= f(b) ? a : b; }), i = p.c.map((c, k) => [Math.hypot((c.A[0] + c.B[0]) / 2 - m.x, (c.A[1] + c.B[1]) / 2 - m.z), k]).sort((a, b) => a[0] - b[0])[0][1]; h = Math.max(h, Math.abs(m.y - (p.c[i].y + 0.46 + 1.0))); }
   ok('ホームの人の数・縁からの距離', L.length >= REF.PEOPLE.N && e >= REF.PEOPLE.EDGE && line >= 2.4, '≥' + REF.PEOPLE.N + '人・縁 ≥' + REF.PEOPLE.EDGE + 'm・線路 ≥2.4m', L.length + '人・' + e.toFixed(2) + 'm・' + line.toFixed(2) + 'm');

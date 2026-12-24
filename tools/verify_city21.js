@@ -4,7 +4,7 @@
 const path = process.argv[2] || 'keikyu_shinagawa_3d.html';
 const X = require('./stub_three')(path, 'CITY:CITY,CITY_LODS:CITY_LODS,bldWinPatch:bldWinPatch,cityLod:cityLod,PLAN:PLAN,NOWV:NOWV,SG_DECK:SG_DECK,MNT:MNT,ROADS_PL:ROADS_PL,BRG:BRG,JRL:JRL,jrAt:jrAt,' +
   'RD_CARS:RD_CARS,RD_LANES:RD_LANES,stepRoadCars:stepRoadCars,carsDraw:carsDraw,PEDS:PEDS,SIDEWALKS:SIDEWALKS,pedPos:pedPos,stepPeds:stepPeds,surfH:surfH,terH:terH,' +
-  'NK:NK,JRP:JRP,JRS:JRS,'+
+  'NK:NK,JRP:JRP,JRS:JRS,CONC_IN:CONC_IN,KB:KB,CONC_EXT:CONC_EXT,STAIRS:STAIRS,'+
   'prjXY:prjXY,frame:frame,railY:railY,deckHalf:deckHalf,cutHalf:cutHalf,DECK_END:DECK_END,DOM:DOM,VIA_COLS:VIA_COLS,GRD_S:GRD_S,STA:STA,LOOP:LOOP,camera:camera,waterHit:waterHit,Y_TP:Y_TP');
 const REF = {
   BLD: 3000, TREE: 2500,       // 建物・木の数の下限(PLATEAU 2025年度と航空写真の緑から。線路から 480m の帯)
@@ -148,6 +148,19 @@ ok('建物の数・木の数', B.length >= REF.BLD && T.length >= REF.TREE, '≥
   ok('外装の距離とカメラの位置', [a, b].every((s) => !/cameraPosition/.test(s.fragmentShader) && /uniform vec3 uCam/.test(s.fragmentShader) && s.uniforms.uCam && s.uniforms.uCam.value === X.camera.position) && /mix\(phC,diffuseColor\.rgb,nb\)/.test(b.fragmentShader), 'uCam=カメラの位置・写真の壁も近くは外装', 'OK');
   let n = 0, t = 0; for (const C of X.CITY_LODS) for (const q of C.B || []) if (q.l2) { t++; if (q.l2.some((S) => (S.fl || 0) & 71)) n++; }
   ok('LOD2 の建物の1階(店先・入口・扉)', n >= t * 0.7, '≥70%の棟', n + '/' + t + '棟');
+}
+{ // 北品川駅の駅前広場(品川区画街路第7号線):面積 約2,300m²・取付道路 延長 約140m・幅員 6〜8m(品川区の都市計画案)。建物・木・物が高架の柱や区域の外に出ない
+  const K = X.KB, A = area(K.P), R = K.R, w = [], cl = [[5, 6], [4, 7], [3, 8], [2, 9], [1, 0]]; let L = 0, pm = null;
+  for (const [a, b] of [[5, 8], [4, 9], [3, 10], [2, 11]]) { let m = 1e9; for (let t = 0; t <= 1; t += 0.05) { const q = R[(b) % 12], u = R[(b + 1) % 12]; const d = Math.abs(polyD([q, u, [u[0], u[1] - 1e-3], [q[0], q[1] - 1e-3]], R[a][0], R[a][1])); m = Math.min(m, d); } w.push(m); }
+  const C = [[699, -28.2], [719, -29.6], [734, -29], [766, -25.4], [804, -20.8], [827, -31]]; for (let i = 1; i < C.length; i++) L += Math.hypot(C[i][0] - C[i - 1][0], C[i][1] - C[i - 1][1]);
+  const inB = B.filter((b) => { const q = X.prjXY(b.x, b.z); return q.s > 600 && q.s < 840 && (polyD(K.P, q.s, q.off) < 0 || polyD(K.R, q.s, q.off) < 0); }).length, out = K.trees.concat(K.cars, K.ppl.map((p) => [p[0], p[1]])).filter((p) => polyD(K.P, p[0], p[1]) > -0.8).length, col = X.VIA_COLS.reduce((n, c) => n + c.offs.filter((o) => K.trees.concat(K.cars).some((t) => Math.hypot(t[0] - c.s, t[1] - o) < 1.6)).length, 0);
+  ok('北品川の駅前広場の面積・取付道路', Math.abs(A / 2300 - 1) <= 0.08 && L > 126 && L < 154 && w.every((v) => v >= 5.5 && v <= 9), '2,300m² ±8%・140m ±10%・6〜8m(±1m)', A.toFixed(0) + 'm²・' + L.toFixed(0) + 'm・' + w.map((v) => v.toFixed(1)).join('/') + 'm');
+  ok('駅前広場の中の物', !inB && !out && !col && K.trees.length >= 8 && K.ppl.length >= 25, '建物 0・区域の内・柱に当たらない', '建物 ' + inB + '・外 ' + out + '・柱 ' + col + '・木 ' + K.trees.length + '・人 ' + K.ppl.length);
+}
+{ // 品川駅のコンコース:中央自由通路の幅(配置図の 約22m)・改札が通路の南北の両側・階段と EV が改札の中・改札機の通路の幅(0.55m 以上)・人が物に掛からない
+  const C = X.CONC_IN, pq = X.CONC_EXT['品川'].pq, G = C.gates.map((g) => g[0] - pq), up = X.STAIRS.filter((w) => w.st.n === '品川'), F = Math.min(...G.map(Math.abs)) * 2 - 1.8, gl = Math.min(...G.map(Math.abs)) + 0.85;
+  const bad = up.filter((w) => w.kind === '階段' ? Math.min(Math.abs(w.s0 - pq), Math.abs(w.s1 - pq)) < gl + 1 : w.s0 - pq < gl), pb = C.ppl.filter((p) => C.blocks.some((q) => p[0] > q[0] - 0.3 && p[0] < q[1] + 0.3 && p[1] > q[2] - 0.3 && p[1] < q[3] + 0.3));
+  ok('コンコース:自由通路と改札', Math.abs(F - 22) <= 2 && G.some((v) => v > 0) && G.some((v) => v < 0) && C.gates.length >= 24 && C.gates.every((g) => g[2] >= 0.55) && !bad.length && C.ppl.length > 60 && !pb.length, '幅 22±2m・南北に改札・階段と EV は改札の中', '幅 ' + F.toFixed(1) + 'm・改札 ' + C.gates.length + '通路・中に無い ' + bad.length + '・人 ' + C.ppl.length + '(掛かり ' + pb.length + ')');
 }
 { // 再開発(計画):敷地の面積・高さ・階数・切り替え
   const S = X.PLAN.SITES, b = [], a = []; for (const k in REF.PLAN) { const s = S[k], r = REF.PLAN[k]; if (!s) { b.push(k + ' が無い'); continue; } const m = s.b.reduce((p, q) => q.h > p.h ? q : p), A = area(s.site), e = A / r[0] - 1; a.push(k + ' ' + (e * 100).toFixed(1) + '%');
