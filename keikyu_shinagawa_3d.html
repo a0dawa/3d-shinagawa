@@ -210,11 +210,11 @@ window.KEIO_LP=function(p){ var b=document.getElementById('loadPct'), i=document
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script data-loading>KEIO_LP(3)</script>
-<script src="plateau_bldg.js"></script><!-- 沿線の建物(PLATEAU 形式。品川版は国土地理院データから tools/gsi_city.py が作る) -->
+<script src="plateau_bldg.js"></script><!-- 沿線の建物(PLATEAU 2025年度。tools/plateau_import.py → plateau_filter_jr.py) -->
 <script data-loading>KEIO_LP(7)</script>
 <script src="plateau_land.js"></script><!-- 沿線の道路・水面(同上) -->
 <script data-loading>KEIO_LP(9)</script>
-<!-- plateau_tex.js(建物の写真。京王版は PLATEAU の LOD2)は品川版には無い=建物は色で描く -->
+<script src="plateau_tex.js"></script><!-- 建物の壁と屋根の写真(PLATEAU の LOD2。tools/plateau_tex.py → plateau_filter_jr.py)。無くても動く(色で描く) -->
 <script src="plateau_dem.js"></script><!-- 沿線の地形(同上。国土地理院 標高タイル) -->
 <script src="gsi_rail.js"></script><!-- 京急以外の鉄道(JR 等)の線路・ホームの上屋・線路上空の建物(国土地理院) -->
 <script src="gsi_trees.js"></script><!-- 沿線の木の位置(地理院タイルの航空写真から推定。tools/ortho_trees.py)。無ければ公園の格子と庭木をばらまく -->
@@ -982,12 +982,14 @@ function jrNear(x,z,r){                     // 点の r 以内に JR 等の線�
   return false;
 }
 const JR_SKIP=[];
+const THRU_Y=[925,1025];   // 八ツ山跨線線路橋の両端の橋脚の位置(s)。JR の線路(s 941〜1016)を跨ぎ、公表の全長 100m になる柱の格子(推定)
 {let a=null;
  for(let s=Math.floor(DOM.x0);s<=DECK_END+1;s++){
    const dh=deckHalf(s), on=[0,-dh,dh,-dh/2,dh/2].some(o=>{const f=frame(s,o);return jrNear(f.x,f.z,3.0);});
    if(on){ if(a===null) a=s; }
    else if(a!==null){ JR_SKIP.push([a,s-1]); ROAD_SKIP.push([(a+s-1)/2,(s-a)/2+3]); a=null; }
  }}
+ROAD_SKIP.push([(THRU_Y[0]+THRU_Y[1])/2,(THRU_Y[1]-THRU_Y[0])/2-0.1]);   // 八ツ山の鉄橋(全長 100m)の間には柱を立てない
 const PIERS=[];   // 建てた橋脚のs座標(検証用の登録簿)
 const STA_BLDG=st=>(st.t!=='ctx'&&st.t!=='gnd'&&st.t!=='quad');   // 高架下駅舎を持つ駅(品川は地平なので持たない)
 const STA_BLDG_HALF=23;
@@ -2905,44 +2907,66 @@ const VIA_COLS=[];        // 柱の列の登録簿 {s, offs:[...], top}(検証�
    桁下 THRU.JR・道路の桁下 THRU.ROAD を取れない径間は、鋼製の下路桁にする。主桁は桁の両外側に立つ鋼板の桁(腹板+上下の
    フランジ+垂直補剛材)で、床は横桁と縦桁の床組(厚さ THRU.FLOOR。床版の上面からその下端まで)。八ツ山跨線線路橋など */
 const THRU={SPAN:34, JR:6.0, ROAD:4.7, FLOOR:1.05, OUT:0.30, COL:0x62798a,
-            TRUSS_H:8.8, TRUSS_COL:0x8c959d, PANEL:7.5};   // 下路トラスの主構の高さの下限(上横構の下端が架線柱の頂部 POLE_TOP より上)・色・格間長の目安(推定)
+            /* 八ツ山跨線線路橋の下路トラス(2026-12-24 に本設の形へ直した。以前は架設用の仮設トラス(灰色・垂直材あり)の写真を見て作っていた)。
+               公表(鉄道コム):白い下路トラス・全長 100m・約 1,400t。施工イメージ(同)から:垂直材の無いワーレン・9格間・
+               上弦は中央が高い弓なり。推定:床版の上面からの上弦の高さ(端 8.7m・中央 11.0m)・部材の太さ・色の値 */
+            PANELS:9, H_END:8.7, H_MID:11.0, TRUSS_COL:0xe9ebea};
 const VIA_THRU=[];        // 下路桁の径間の登録簿 {s0,s1,h}(検証用)
 const inThru=s=>VIA_THRU.some(q=>s>q.s0&&s<q.s1);
-/* 下路トラス(八ツ山跨線々路橋。東京都の架設写真:両側の主構+上横構。形式・寸法は推定):
-   主構=下弦材(床組の下端の高さ)・上弦材(端の格間は斜めの端柱)・垂直材・斜材(ワーレン。格間ごとに向きを替える)、
-   上横構=上弦の格点を結ぶ横材と X 形の斜材(線路の上。下端はレール面+7.7m 以上=架線柱の頂部より上)、端の門構、床組の横桁 */
-function thruTruss(T,yT,top,bot,go){
-  const L=T.s1-T.s0, n=Math.max(4,Math.round(L/THRU.PANEL)), P=k=>T.s0+L*k/n, col=THRU.TRUSS_COL, dk=0x6f7880;
-  const W=(C,q,o,y)=>{const f=frame(q,o);return [f.x,y,f.z];};
+/* 下路トラス(八ツ山跨線線路橋):両側の主構(まっすぐ。線路は 100m で約 1.8m ふくらむ曲線なので、その半分だけ寄せて幅を取る)。
+   主構=下弦材(10の格点)・上弦材(格間の中央の9つの格点。弓なり)・両端の斜めの端柱・斜材だけのワーレン(垂直材なし)、格点の継手板。
+   上横構=上弦の格点を結ぶ横材と X 形の斜材(架線柱の頂部より上)。床は鋼の横桁。外側に点検用の通路と手すり */
+const TRUSS=[];           // 登録簿 {s0,s1,n,low:[[x,y,z]…],up:[…],hEnd,hMid,vertical,col}(検証用。右の主構)
+function trussLine(T){     // 主構の中心線:両端を結ぶ直線を、曲線のふくらみの半分だけ寄せる。go(s,sg)=その線路直角方向の位置
+  const A=frame(T.s0,0), B=frame(T.s1,0), L=Math.hypot(B.x-A.x,B.z-A.z), tx=(B.x-A.x)/L, tz=(B.z-A.z)/L; let lo=0, hi=0, dh=0;
+  for(let s=T.s0;s<=T.s1;s+=1){ const f=frame(s,0), d=(f.x-A.x)*-tz+(f.z-A.z)*tx; lo=Math.min(lo,d); hi=Math.max(hi,d); dh=Math.max(dh,deckHalf(s)); }
+  const c=(lo+hi)/2, half=dh+(hi-lo)/2+0.45, e=frame(T.s0,1), rt=((e.x-A.x)*-tz+(e.z-A.z)*tx)>0?1:-1;   // rt=右手(off+)の向き
+  const at=(s,sg)=>{ const u=(s-T.s0)/(T.s1-T.s0)*L, w=c+rt*sg*half; return [A.x+tx*u-tz*w, A.z+tz*u+tx*w]; };
+  return {at:at, half:half, off:(s,sg)=>{const q=at(s,sg); return prjXY(q[0],q[1]).off;}, n:[-tz,0,tx], t:[tx,0,tz]};
+}
+function thruTruss(T,yT,bot){
+  const n=THRU.PANELS, P=k=>T.s0+(T.s1-T.s0)*k/n, col=THRU.TRUSS_COL, dk=0xdcdfdf, TL=trussLine(T), N=TL.n;
   const chunk=q=>VIA_CH.find(c=>q>=c.s0&&q<c.s1)||VIA_CH[VIA_CH.length-1];
-  const upY=(k)=>(k===0||k===n)?bot(P(k))+0.3:top(P(k));          // 端の格点は下弦の高さ(端柱が斜めに上がる)
+  const hU=k=>{const x=(k-(n-1)/2)/((n-1)/2); return THRU.H_MID-(THRU.H_MID-THRU.H_END)*x*x;};          // 上弦の高さ(弓なり)
+  const low=(k,sg)=>{const q=P(k), c=TL.at(q,sg); return [c[0],bot(q)+0.40,c[1]];},                       // 下弦の格点
+        upp=(k,sg)=>{const q=P(k+0.5), c=TL.at(q,sg); return [c[0],yT(q)+hU(k),c[1]];};                  // 上弦の格点(格間の中央)
+  // 角形断面の直材:a→b、w=主構の面に直角な幅、h=面の中の高さ
+  const beam=(m,a,b,w,h,side)=>{ const d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], l=Math.hypot(d[0],d[1],d[2])||1; d[0]/=l;d[1]/=l;d[2]/=l;
+    const s0=side||N, k=s0[0]*d[0]+s0[1]*d[1]+s0[2]*d[2]; let s=[s0[0]-k*d[0],s0[1]-k*d[1],s0[2]-k*d[2]]; const sl=Math.hypot(s[0],s[1],s[2]); s=s.map(v=>v/sl);
+    const u=[d[1]*s[2]-d[2]*s[1],d[2]*s[0]-d[0]*s[2],d[0]*s[1]-d[1]*s[0]], v=(p,i,j)=>[p[0]+s[0]*w/2*i+u[0]*h/2*j,p[1]+s[1]*w/2*i+u[1]*h/2*j,p[2]+s[2]*w/2*i+u[2]*h/2*j];
+    for(const [i0,j0,i1,j1,o] of [[-1,-1,1,-1,u.map(q=>-q)],[1,-1,1,1,s],[1,1,-1,1,u],[-1,1,-1,-1,s.map(q=>-q)]]) m.face(VD,[v(a,i0,j0),v(a,i1,j1),v(b,i1,j1),v(b,i0,j0)],o);
+    m.face(VD,[v(a,-1,-1),v(a,1,-1),v(a,1,1),v(a,-1,1)],d.map(q=>-q)); m.face(VD,[v(b,-1,-1),v(b,1,-1),v(b,1,1),v(b,-1,1)],d); };
+  // 格点の継手板(ガセット。主構の面の両側に薄い板)とボルトの列
+  const gusset=(m,md,p,w,h,y0)=>{ const t=TL.t, v=(e,o,y)=>[p[0]+t[0]*e+N[0]*o,p[1]+y,p[2]+t[2]*e+N[2]*o];
+    for(const o of[-0.33,0.33]){ const O=[N[0]*o,0,N[2]*o]; m.face(VD,[v(-w/2,o,y0),v(w/2,o,y0),v(w*0.32,o,y0+h),v(-w*0.32,o,y0+h)],O); 
+      md.col(0xb9bdbf); for(let i=-2;i<=2;i++) for(let j=0;j<3;j++){ const e=i*w*0.12, y=y0+h*(0.25+0.25*j), g=o*1.03; md.face(VD,[v(e-0.05,g,y-0.05),v(e+0.05,g,y-0.05),v(e+0.05,g,y+0.05),v(e-0.05,g,y+0.05)],O); } } };
   for(const sg of[-1,1]){
-    viaEach(T.s0,T.s1,(C,a,b)=>{                                       // 下弦材(箱形)
-      C.mg.col(col).loft(VD,a,b,s=>{const o=go(s,sg);return [[o-0.30,bot(s)],[o+0.30,bot(s)],[o+0.30,bot(s)+0.70],[o-0.30,bot(s)+0.70]];},{closed:true,caps:true,tag:'下路トラス'});
-    });
-    for(let k=0;k<n;k++){                                               // 上弦材・端柱(格間ごとの直材)
-      const a=P(k), b=P(k+1), C=chunk((a+b)/2);
-      C.mg.col(col).tube(VD,W(C,a,go(a,sg),upY(k)),W(C,b,go(b,sg),upY(k+1)),0.32,6);
-    }
-    for(let k=1;k<n;k++){ const q=P(k), C=chunk(q);                       // 垂直材
-      C.mg.col(col).tube(VD,W(C,q,go(q,sg),bot(q)+0.6),W(C,q,go(q,sg),top(q)),0.20,6); }
-    for(let k=0;k<n;k++){                                               // 斜材(ワーレン:格間ごとに向きを替える)
-      const a=P(k), b=P(k+1), C=chunk((a+b)/2), up=(k%2===0);
-      if(k===0||k===n-1) continue;                                      // 端の格間は端柱が兼ねる
-      const p0=up?W(C,a,go(a,sg),bot(a)+0.6):W(C,a,go(a,sg),upY(k)), p1=up?W(C,b,go(b,sg),upY(k+1)):W(C,b,go(b,sg),bot(b)+0.6);
-      C.mg.col(col).tube(VD,p0,p1,0.22,6);
-    }
-    STRUCT.push({tag:'下路トラス', s0:T.s0, s1:T.s1, o0:go(T.s0,sg)-0.35, o1:go(T.s0,sg)+0.35, y0:bot(T.s0), y1:top(T.s0)+0.35});
+    for(let k=0;k<n;k++){ const C=chunk(P(k+0.5)); C.mg.col(col);
+      beam(C.mg,low(k,sg),low(k+1,sg),0.62,0.85);                          // 下弦材(箱形)
+      if(k<n-1) beam(C.mg,upp(k,sg),upp(k+1,sg),0.62,0.62);                 // 上弦材
+      beam(C.mg,low(k,sg),upp(k,sg),k===0?0.62:0.46,k===0?0.62:(k<n/2?0.40:0.52));            // 斜材(両端は太い端柱)
+      beam(C.mg,upp(k,sg),low(k+1,sg),k===n-1?0.62:0.46,k===n-1?0.62:(k<n/2-1?0.52:0.40)); }
+    for(let k=0;k<=n;k++){ const C=chunk(P(k)); C.mg.col(col); gusset(C.mg,C.md,low(k,sg),1.9,1.25,-0.40);
+      if(k<n){ const D=chunk(P(k+0.5)); D.mg.col(col); gusset(D.mg,D.md,upp(k,sg),1.7,-1.05,0.30); } }
+    for(let k=0;k<n;k++){ const o0=TL.off(P(k),sg), o1=TL.off(P(k+1),sg);
+      STRUCT.push({tag:'下路トラス', s0:P(k), s1:P(k+1), o0:Math.min(o0,o1)-0.33, o1:Math.max(o0,o1)+0.33, y0:Math.min(bot(P(k)),bot(P(k+1)))-0.03, y1:Math.max(yT(P(k)),yT(P(k+1)))+THRU.H_MID+0.35}); }
+    // 点検用の通路(主構の外側。張り出しの腕・床板・手すり)
+    const wk=(q,o,y)=>{const c=TL.at(q,sg), r=TL.at(q,sg*2), w=Math.hypot(r[0]-c[0],r[1]-c[1]); return [c[0]+(r[0]-c[0])/w*o,yT(q)+y,c[1]+(r[1]-c[1])/w*o];};
+    for(let k=0;k<n;k++){ const C=chunk(P(k+0.5)), a=P(k), b=P(k+1);
+      C.md.col(0xc3c7c9); C.md.face(VD,[wk(a,0.35,-0.05),wk(b,0.35,-0.05),wk(b,1.10,-0.05),wk(a,1.10,-0.05)],[0,1,0]); C.md.face(VD,[wk(a,0.35,-0.13),wk(b,0.35,-0.13),wk(b,1.10,-0.13),wk(a,1.10,-0.13)],[0,-1,0]);
+      C.md.face(VD,[wk(a,1.10,-0.20),wk(b,1.10,-0.20),wk(b,1.10,-0.05),wk(a,1.10,-0.05)],N.map(v=>v*sg));
+      C.md.col(col); for(const y of[0.55,1.10]) C.md.tube(VD,wk(a,1.06,y),wk(b,1.06,y),0.025,4);
+      for(let j=0;j<6;j++){ const q=a+(b-a)*j/6; C.md.tube(VD,wk(q,1.06,-0.1),wk(q,1.06,1.10),0.025,4); if(j%3===0) beam(C.md,wk(q,0.3,-0.55),wk(q,1.10,-0.18),0.10,0.12,TL.t); } }
   }
-  for(let k=1;k<n;k++){                                                 // 上横構:横材と X 形の斜材(線路の上)
-    const q=P(k), C=chunk(q), y=top(q)-0.15;
-    C.mg.col(dk).tube(VD,W(C,q,go(q,-1),y),W(C,q,go(q,1),y),0.16,6);
-    if(k<n-1){ const r=P(k+1), y2=top(r)-0.15;
-      C.md.col(dk).tube(VD,W(C,q,go(q,-1),y),W(C,r,go(r,1),y2),0.08,4).tube(VD,W(C,q,go(q,1),y),W(C,r,go(r,-1),y2),0.08,4); }
-    STRUCT.push({tag:'下路トラスの上横構', s0:q-0.2, s1:q+0.2, o0:go(q,-1), o1:go(q,1), y0:y-0.16, y1:y+0.16});
+  for(let k=0;k<n;k++){                                                     // 上横構(線路の上)
+    const q=P(k+0.5), C=chunk(q), l=upp(k,-1), r=upp(k,1); C.mg.col(dk);
+    beam(C.mg,l,r,0.36,k===0||k===n-1?0.60:0.42,TL.t);                       // 横材(両端は門構の梁)
+    if(k<n-1){ const l2=upp(k+1,-1), r2=upp(k+1,1); beam(C.mg,l,r2,0.26,0.24,[0,1,0]); beam(C.mg,r,l2,0.26,0.24,[0,1,0]); }
+    STRUCT.push({tag:'下路トラスの上横構', s0:q-0.3, s1:q+0.3, o0:TL.off(q,-1), o1:TL.off(q,1), y0:l[1]-0.30, y1:l[1]+0.30});
   }
-  for(let k=0;k<=n;k++){ const q=P(k), C=chunk(q);                       // 床組の横桁
-    C.mg.col(THRU.COL).box(VD,q,0,thruBot(q),yT(q)-VIA.SLAB,0.30,2*(deckHalf(q)+THRU.OUT),{skip:'+y',tag:'下路桁の横桁'}); }
+  for(let k=0;k<=2*n;k++){ const q=P(k/2), C=chunk(q);                      // 床組の横桁(格点と格間の中央)
+    const a=TL.at(q,-1), b=TL.at(q,1), y=(thruBot(q)+yT(q)-VIA.SLAB)/2; C.mg.col(0xd5d9db); beam(C.mg,[a[0],y,a[1]],[b[0],y,b[1]],0.30,yT(q)-VIA.SLAB-thruBot(q),TL.t); }
+  TRUSS.push({s0:T.s0,s1:T.s1,n:n,low:Array.from({length:n+1},(_,k)=>low(k,1)),up:Array.from({length:n},(_,k)=>upp(k,1)),half:TL.half,vertical:0,col:col,at:TL.at});
 }
 const thruBot=s=>railY(s)-DECK_DROP-THRU.FLOOR;   // 下路桁の床組の下端
 const VIA_CH=[];          // 区画 {s0,s1,mg,md,ties:[]}(6章の道床もここへ積む)
@@ -2961,8 +2985,8 @@ const viaCol=(s,hex)=>{if(!isOldDeck(s))return hex;
 const viaBot=s=>railY(s)>VIA.LOW?railY(s)-GIRDER:-0.3;
 const VD=MAT.vdVC;
 /* 高欄(地覆+壁+笠木)の断面。sg=+1:北側/-1:南側。外へ向かって +sg */
-function parSect(s,sg){
-  const E=deckHalf(s), y=railY(s), yT=y-DECK_DROP, yP=y+VIA.PAR, t=VIA.PAR_T;
+function parSect(s,sg,par){                      // par=レール面からの高さ(下路トラスの上は主構が見えるよう低い地覆だけ。推定)
+  const E=deckHalf(s), y=railY(s), yT=y-DECK_DROP, yP=y+(par===undefined?VIA.PAR:par), t=VIA.PAR_T;
   const P=[[E-t,yT],[E-t,yP-0.12],[E-t-0.06,yP-0.12],[E-t-0.06,yP],[E+0.06,yP],[E+0.06,yP-0.12],
            [E+0.02,yP-0.12],[E+0.02,yT+0.25],[E+0.05,yT+0.25],[E+0.05,yT-0.30],[E-0.10,yT-0.30]];
   return P.map(q=>[sg*q[0],q[1]]);
@@ -2990,10 +3014,10 @@ function parSect(s,sg){
         if(GSR&&jrNear(f.x,f.z,2.0)&&bt-(g+0.46)<THRU.JR) need=true;
         if(roadHit(f.x,f.z,0)&&bt-(g+0.12)<THRU.ROAD) need=true; }
     }
-    // JR 等の線路を跨ぐ径間は鋼製の下路トラス(八ツ山跨線々路橋。東京都の架設写真)、それ以外は鋼板の下路桁
+    // JR 等の線路を跨ぐ径間は鋼製の下路トラス(八ツ山跨線線路橋)、それ以外は鋼板の下路桁
     let jr=false; for(let q=a+1;q<b&&!jr;q+=2){ const hw=deckHalf(q); for(let o=-hw;o<=hw&&!jr;o+=2){ const f=frame(q,o); if(GSR&&jrNear(f.x,f.z,2.0)) jr=true; } }
     if(need) VIA_THRU.push({s0:a, s1:b, truss:jr,
-      h:jr?Math.max(THRU.TRUSS_H,(b-a)/8):clamp((b-a)/20,1.8,3.6)});   // 主構・主桁の高さ(床版の上面から)
+      h:jr?THRU.H_MID:clamp((b-a)/20,1.8,3.6)});   // 主構・主桁の高さ(床版の上面から)
   }
   const PC=[0xd6d8da,0xcfd2d5,0xdcdee0,0xe3e5e7,0xdcdee0,0xcfd2d5,0xc9cdd2,0xd0d3d6,0xd9dcdf,0xa9adb2,0xa9adb2];
   for(const C of VIA_CH){
@@ -3002,17 +3026,17 @@ function parSect(s,sg){
     const cuts=[a,b]; for(const v of[PS0].concat(...VIA_THRU.map(q=>[q.s0,q.s1]))) if(v>a&&v<b) cuts.push(v);
     cuts.sort((p,q)=>p-q);
     for(let k=0;k<cuts.length-1;k++){
-      const s0=cuts[k], s1=cuts[k+1], m=(s0+s1)/2, cc=h=>viaCol(m,h), thru=inThru(m);
+      const s0=cuts[k], s1=cuts[k+1], m=(s0+s1)/2, cc=h=>viaCol(m,h), thru=inThru(m), tr=VIA_THRU.some(q=>q.truss&&m>q.s0&&m<q.s1);   // tr=下路トラスの径間
       // 床版:上面・張出しの下面・縦梁の間の下面
       C.mg.loft(VD,s0,s1,s=>{const E=deckHalf(s),Eb=E-VIA.CANT,yT=railY(s)-DECK_DROP;
         return [[-E,yT-VIA.TIP],[-Eb,yT-VIA.SLAB],[Eb,yT-VIA.SLAB],[E,yT-VIA.TIP],[E,yT],[-E,yT]];},
         {closed:true,tol:0.01,cols:[cc(0xb3b8bd),cc(0xa9aeb3),cc(0xb3b8bd),cc(0xc4c8cd),cc(0xbfc3c7),cc(0xc4c8cd)],tag:'床版'});
       // 高欄(両側)
       for(const sg of[-1,1]) for(const [w0,w1] of MNT.wall(sg,s0,s1))        // 西は保守線・斜路の口で切る
-        C.mg.loft(VD,w0,w1,s=>parSect(s,sg),{closed:true,caps:w0>s0||w1<s1,tol:0.01,cols:PC.map(cc),tag:'高欄'});
+        C.mg.loft(VD,w0,w1,s=>parSect(s,sg,tr?0.35:VIA.PAR),{closed:true,caps:w0>s0||w1<s1,tol:0.01,cols:PC.map(cc),tag:'高欄'});
       // 縦梁(両側)。上面は床版の中なので作らない
       for(const sg of[-1,1])
-        C.mg.col(thru?THRU.COL:cc(0xbcc1c6)).loft(VD,s0,s1,s=>{const o=sg*(deckHalf(s)-VIA.BEAM_IN),yT=railY(s)-DECK_DROP,bt=thru?thruBot(s):viaBot(s);   // 下路桁の径間は鋼の縦桁(床組)
+        C.mg.col(tr?0xd5d9db:thru?THRU.COL:cc(0xbcc1c6)).loft(VD,s0,s1,s=>{const o=sg*(deckHalf(s)-VIA.BEAM_IN),yT=railY(s)-DECK_DROP,bt=thru?thruBot(s):viaBot(s);   // 下路桁の径間は鋼の縦桁(床組)
           return [[o-VIA.BW/2,yT-VIA.SLAB],[o-VIA.BW/2,bt],[o+VIA.BW/2,bt],[o+VIA.BW/2,yT-VIA.SLAB]];},{side:1,tag:'縦梁'});
       // ケーブルトラフ(高欄の内側。蓋の目地は近くだけ)。高欄と同じ 1cm の精度で掃引する(既定の 2cm だと桁の幅の擦り付けで高欄との間が
       // 3cm 近く空き、蓋の上に立てるキロポストが蓋の外へ出た)
@@ -3024,6 +3048,12 @@ function parSect(s,sg){
   for(const s of SL){
     const C=VIA_CH.find(q=>s>=q.s0&&s<q.s1);
     const E=deckHalf(s), Ob=E-VIA.BEAM_IN, y=railY(s), yT=y-DECK_DROP, bt=viaBot(s);
+    const te=VIA_THRU.find(q=>q.truss&&(Math.abs(q.s0-s)<0.01||Math.abs(q.s1-s)<0.01));
+    if(te){                                             // 下路トラスの両端の橋脚(太い2本柱の門形。主構の真下で受ける。形は推定)
+      const TL=trussLine(te), cs=[-1,1].map(sg=>TL.off(s,sg)), yb=thruBot(s)-0.65, o0=(cs[0]+cs[1])/2, w=cs[1]-cs[0]; C.mg.col(0xc4c8cb);
+      for(const o of cs) C.mg.box(VD,s,o*0.9,-0.3,yb-1.6,2.2,1.9,{skip:'-y',tag:'柱'}).box(VD,s,o,yb,yb+0.32,0.9,0.9,{skip:'-y'});
+      C.mg.box(VD,s,o0,yb-1.6,yb,2.6,w+2.0,{tag:'横梁'});
+      VIA_COLS.push({s:s,offs:cs.map(o=>o*0.9),top:yb-1.6}); PIERS.push(s); continue; }
     const n=Math.max(2,Math.ceil(2*Ob/9.0)+1), offs=[];   // 横梁の支間を9m以下に
     for(let k=0;k<n;k++) offs.push(-Ob+2*Ob*k/(n-1));
     for(const o of offs){
@@ -3044,7 +3074,7 @@ function parSect(s,sg){
   // 下路桁:両外側の主桁(腹板・上下のフランジ・垂直補剛材・端の支点上の補剛材)と、床組の横桁
   for(const T of VIA_THRU){
     const yT=s=>railY(s)-DECK_DROP, top=s=>yT(s)+T.h, bot=s=>thruBot(s)-0.25, go=(s,sg)=>sg*(deckHalf(s)+THRU.OUT);
-    if(T.truss){ thruTruss(T,yT,top,bot,go); continue; }
+    if(T.truss){ thruTruss(T,yT,bot); continue; }
     viaEach(T.s0,T.s1,(C,a,b)=>{
       for(const sg of[-1,1]){
         C.mg.col(THRU.COL).loft(VD,a,b,s=>{const o=go(s,sg);return [[o-0.03,bot(s)],[o+0.03,bot(s)],[o+0.03,top(s)],[o-0.03,top(s)]];},
@@ -3070,7 +3100,7 @@ function parSect(s,sg){
   for(let s=Math.ceil(DOM.x0/VIA.BLOCK)*VIA.BLOCK;s<DECK_END;s+=VIA.BLOCK){
     const C=VIA_CH.find(q=>s>=q.s0&&s<q.s1); if(!C||railY(s)<=VIA.LOW) continue;
     const E=deckHalf(s), y=railY(s), yT=y-DECK_DROP;
-    for(const sg of[-1,1]) if(MNT.wall(sg,s-0.1,s+0.1).length) C.md.col(0x5c6066).box(VD,s,sg*(E+0.055),yT-0.30,y+VIA.PAR+0.005,0.03,0.03,{skip:'-y'});
+    for(const sg of[-1,1]) if(MNT.wall(sg,s-0.1,s+0.1).length) C.md.col(0x5c6066).box(VD,s,sg*(E+0.055),yT-0.30,y+(VIA_THRU.some(q=>q.truss&&s>q.s0&&s<q.s1)?0.35:VIA.PAR)+0.005,0.03,0.03,{skip:'-y'});
   }
 }
 /* ---- 北品川の保守線の床版・保守用斜路(2b章 MNT)---- */
@@ -5645,7 +5675,7 @@ function ptxLoad(){
 /* 写真の明るさ:PLATEAU の写真は撮影したときの明るさ(陰と窓を含む)で、壁の写真の平均は sRGB 87/255。用途の色の平均 210 の
    リニアで 15% しかなく、そのまま照らすと周りの建物より大きく沈む。材質の色をリニアで PTX_GAIN 倍にして照らす
    (壁の写真の平均がリニア 0.32=用途の色の約半分。窓と陰を含むので少し暗めに)。中・遠の箱の色も同じ倍率(ptxBoxHex) */
-const PTX_GAIN=3.4;
+const PTX_GAIN=1;                              // 品川版:明るさと色は写真の側で直してある(plateau_tex.py --delight)
 const ptxBoxHex=h=>{ const c=setSrgb(new THREE.Color(),h), l2s=v=>(v<=0.0031308)?v*12.92:1.055*Math.pow(v,1/2.4)-0.055,
   q=v=>Math.max(0,Math.min(255,Math.round(255*l2s(Math.min(1,v*PTX_GAIN))))); return (q(c.r)<<16)|(q(c.g)<<8)|q(c.b); };
 // 詰め合わせごとの材質(写真+窓の夜の明かり)
@@ -5940,6 +5970,10 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
       ' if(wt<1.5&&ty<2.5&&bh(seed,19.)<.5&&cy>a1+.04&&cy<a1+.14&&abs(x)<w*.5+.12){ k=8.; return; }\n'+   // 窓の上の小庇
       '}\n'+
       sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n float bwWin=0., bwK=0., bwGl=0.; vec2 bwCell=vec2(0.), bwLp=vec2(0.); vec3 bwSign=vec3(0.);\n'+
+      /* 写真の面を近くで見たときのぼやけを減らす:写真の1画素が画面の1画素より大きい所だけ、まわりの平均(粗いミップマップ)との差を
+         広げて窓と壁の境をはっきりさせる(シャープ化) */
+      (photo?'#if defined(USE_MAP)&&__VERSION__>=300\n { vec2 px=fwidth(vUv)*vec2(textureSize(map,0)); float mg=max(max(px.x,px.y),.02), sh=1.-smoothstep(.25,1.1,mg);\n'+
+        '  if(sh>0.){ vec3 lo=mapTexelToLinear(texture2D(map,vUv,3.2-log2(mg))).rgb*diffuse, d=diffuseColor.rgb-lo; diffuseColor.rgb=clamp(lo+d*(1.+1.5*sh),diffuseColor.rgb*.35,min(diffuseColor.rgb*1.7,vec3(.9))); } }\n#endif\n':'')+
       (photo?'':' diffuseColor.rgb=orthoMix(diffuseColor.rgb,vBW,smoothstep(.5,.7,vBN.y),0.);\n')+   // 屋根(上向きの面)に航空写真
       ' if(vBld.x>-.5&&abs(vBN.y)<.5){\n'+
       // 番号は整数に丸めてから使う(補間された属性はわずかに揺れ、大きな数の sin の乱数が画素ごとに変わって砂目になった)
@@ -5951,7 +5985,7 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
       '  vec3 sp[6]; sp[0]=vec3(.55,.04,.04); sp[1]=vec3(.03,.13,.45); sp[2]=vec3(.04,.30,.12); sp[3]=vec3(.70,.50,.04); sp[4]=vec3(.75,.75,.72); sp[5]=vec3(.75,.25,.04);\n'+
       '  float si=floor(bh(wid,20.)*5.99); bwSign=si<.5?sp[0]:(si<1.5?sp[1]:(si<2.5?sp[2]:(si<3.5?sp[3]:(si<4.5?sp[4]:sp[5]))));\n'+
       (photo?'':
-      '  vec3 wc=diffuseColor.rgb; float g0=bwG0(fs), nf=1.-smoothstep(35.,130.,dist), pm=1.;\n'+
+      '  vec3 wc=diffuseColor.rgb; bool cw=fs>6.5&&wt>1.5&&wt<2.5; if(cw) wc=mix(wc,vec3(.34,.36,.38),.6); float g0=bwG0(fs), nf=1.-smoothstep(35.,130.,dist), pm=1.;\n'+
       // 壁の外装の模様(近いほどはっきり)
       '  if(fs<.5){ float l=fract(yr/.455); pm=mix(1.,l<.035?.84:(l<.07?1.03:1.),nf); if(fract(u/3.03)<.008) pm*=mix(1.,.9,nf); }\n'+
       '  else if(fs<1.5){ pm=.96+.06*(bh(floor(u*5.)+307.*floor(yr*5.),27.)-.5)*nf+.05*(bh(floor(u*1.3)+307.*floor(yr*1.3),28.)-.5); }\n'+
@@ -5976,7 +6010,15 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
       '    if(wt>1.5&&wt<2.5){ g=mix(vec3(.045,.062,.075),vec3(.06,.075,.07),bh(seed,36.)); float bd=.15+.85*bh(cn,25.); if(cv<.40&&bwLp.y>1.-bd) g=mix(vec3(.15,.155,.15),fract(bwLp.y*14.)<.5?vec3(.24,.24,.225):vec3(.07,.075,.08),1.-smoothstep(25.,70.,dist)); }\n'+
       '    else if(cv<.35) g=mix(g,vec3(.5,.5,.48),.5);\n'+                                                      // レース
       '    else if(cv<.62){ float op=.2+.5*bh(cn,25.); if(bwLp.x<op||bwLp.x>1.-op*.3) g=mix(vec3(.45,.38,.30),vec3(.25,.32,.42),bh(cn,26.))*.8; }\n'+   // カーテン
-      '    g=mix(g,wt>1.5&&wt<2.5?vec3(.075,.092,.10):vec3(.115,.115,.11),.75*smoothstep(90.,420.,dist)); col=g; bwGl=1.; }\n'+     // 遠くでは部屋ごとの差を均す
+      '    g=mix(g,wt>1.5&&wt<2.5?vec3(.075,.092,.10):vec3(.115,.115,.11),.75*smoothstep(90.,420.,dist)); bwGl=1.;\n'+     // 遠くでは部屋ごとの差を均す
+      /* ガラス張り(カーテンウォール)の作り込み(2026-12-24。推定):階ごとの不透明な腰の帯(スパンドレル=床と天井裏を隠すパネル)、
+         中の縦の方立と横桟、建物ごとのガラスの色味(青灰・緑灰・無彩・ブロンズ) */
+      '    if(cw){ float ts=bh(seed,51.), n1=1.-smoothstep(150.,520.,dist), n2=1.-smoothstep(45.,170.,dist);\n'+
+      '     vec3 tn=ts<.4?vec3(.88,1.,1.12):(ts<.65?vec3(.9,1.08,1.):(ts<.88?vec3(1.):vec3(1.2,1.02,.84))); g*=tn;\n'+
+      '     if(bwLp.y>.74){ g=mix(g,(ts<.5?vec3(.13,.15,.165):vec3(.20,.21,.215))*tn,n1); bwGl=mix(1.,.45,n1); }\n'+
+      '     else g*=1.-.10*n1;\n'+
+      '     float ml=max(1.-step(.010,abs(bwLp.x-.5)),max(1.-step(.012,abs(bwLp.y-.74)),1.-step(.007,abs(bwLp.y-.27)))); g=mix(g,vec3(.30,.31,.32),ml*n2); bwGl*=1.-ml*n2; }\n'+
+      '    col=g; }\n'+
       '   else if(bwK<2.5) col=fcol;\n'+
       '   else if(bwK<3.5) col=dcol*((bwLp.x>.82&&abs(bwLp.y-.48)<.03)?2.5:1.);\n'+                           // 扉と取っ手
       '   else if(bwK<4.5){ col=vec3(.12,.11,.10)+vec3(.10,.09,.07)*step(.5,bh(floor(bwLp.x*5.)+7.*seed,33.)); bwGl=.8; }\n'+   // 店・入口のガラス(中が見える)
@@ -5998,10 +6040,13 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
       ' }\n')
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n'+
       (photo?'':' if(bwGl>0.){ vec3 V=normalize(vBW-cameraPosition), Nn=normalize(vBN), R=reflect(V,Nn); float F=.05+.55*pow(1.-clamp(abs(dot(V,Nn)),0.,1.),3.);\n'+
-      '   vec3 sky=R.y>0.?mix(uSkyH,uSkyZ,clamp(R.y*1.6,0.,1.)):uSkyH*(.45+.3*(R.y+1.)); totalEmissiveRadiance+=sky*F*bwGl*.6; }\n')+   // ガラスに空が映る
+      /* 映り込み:パネルごとにガラスの傾きをわずかに変え、地平線の近くには向かいの街並みの影(方位ごとに高さの違う暗い帯)を映す(模式) */
+      '   float pc=bwCell.x+307.*bwCell.y; R=normalize(R+.035*vec3(bh(pc,52.)-.5,bh(pc,53.)-.5,bh(pc,54.)-.5));\n'+
+      '   float az=atan(R.z,R.x)*9., sk=mix(bh(floor(az)+40.,55.),bh(floor(az*2.7)+90.,56.),.5)*.34, cty=1.-smoothstep(sk-.02,sk+.02,R.y);\n'+
+      '   vec3 sky=R.y>0.?mix(uSkyH,uSkyZ,clamp(R.y*1.6,0.,1.)):uSkyH*(.45+.3*(R.y+1.)); sky=mix(sky,uSkyH*vec3(.34,.36,.38),cty*.8); totalEmissiveRadiance+=sky*F*bwGl*.6; }\n')+   // ガラスに空が映る
       ' if(uWinNight>0.){\n'+
-      '  if(bwWin>0.){ float cn=bwCell.x+307.*bwCell.y, hh=bh(cn,34.), cv=bh(cn,24.);\n'+                     // 部屋ごとに灯る(4割は消灯)
-      '   if(hh>.42) totalEmissiveRadiance+=vec3(1.,.88,.68)*uWinNight*(.45+.55*bh(cn,35.))*(cv<.62?.75:1.); }\n'+
+      '  if(bwWin>0.){ float cn=bwCell.x+307.*bwCell.y, hh=bh(cn,34.), cv=bh(cn,24.);\n'+                     // 部屋ごとに灯る(4割は消灯)。ガラス張りは1枚が大きいので暗めに、腰の帯は光らない
+      '   if(hh>.42) totalEmissiveRadiance+=vec3(1.,.88,.68)*uWinNight*(.45+.55*bh(cn,35.))*(cv<.62?.75:1.)*(floor(floor(vBld.x+.5)/4.)>6.5?(bwLp.y>.74?0.:.32):1.); }\n'+
       '  if(bwK>3.5&&bwK<4.5&&bwCell.x<-1.5) totalEmissiveRadiance+=vec3(1.,.93,.80)*uWinNight*1.3;\n'+          // 店と入口は灯る
       '  if(bwK>4.5&&bwK<5.5) totalEmissiveRadiance+=(bwSign*.8+.2)*uWinNight*1.2;\n'+                           // 看板
       ' }')
@@ -6072,7 +6117,7 @@ if(PLB){
     [0xe6dccb,0xddd2bf,0xd6cbb6,0xe9e3d6,0xcfc5b5,0xdcd6cc],    // 1 戸建て住宅
     [0xd9cfc0,0xcfc6b8,0xe0d8ca,0xd2c8b6],                       // 2 店舗・作業所併用住宅
     [0xe4e1da,0xd8d4cb,0xc9c4b9,0xdcd7cf,0xcdc9c2],             // 3 共同住宅
-    [0xb7c0ca,0xaeb8c3,0xc3cad1,0xa9b2bd],                       // 4 業務
+    [0xbfc1c0,0xb4b6b4,0xc9cac7,0xa9acad,0xcdc6ba,0x9da3a6],     // 4 業務(青みが強く紫がかって見えたので無彩に近い灰へ。2026-12-24)
     [0xd4c5b5,0xc9b8a8,0xbcc3c9,0xd8cfc4],                       // 5 商業・宿泊
     [0xd8c8a8,0xcdb99a,0xe0d4bc],                                // 6 官公庁・文教厚生
     [0xb9bec2,0xaeb4b9,0xc4c8cb],                                // 7 運輸倉庫
@@ -6080,7 +6125,7 @@ if(PLB){
     [0xc0c4c0,0xb4b8b4],                                         // 9 供給処理
     [0xc8c6b8,0xbdbbad]];                                        // 10 農林漁業ほか
   const PAL_SIDING=[0x8a8f94,0x6f747a,0xa59a8c,0x7b6a5c,0x5b6470,0xc9c2b4], PAL_WOOD=[0x8a6a4c,0x7a5c40,0x9c7b5a,0x6b5038],
-        PAL_TILE=[0xb59577,0xa88a70,0xc4a888,0x9c7d63,0xd2c1a4];
+        PAL_TILE=[0xb8a391,0xa9978a,0xc2b09c,0x98877a,0xcdbfa8,0x8f7f74];      // タイル張り(彩度を落とした。2026-12-24)
   const PAL_TOWER=[0xcfcac0,0xc3c4c4,0xd8d3c8,0xb9bdc0,0xc9bfb0,0xdcdad4];                  // 45m 以上の共同住宅(品川版。明るい灰・生成り)
   const PALS=[[0xe2dccf,0xd9d2c4,0xcfc8bb,0xe6e2d8,0xc9c3b8,0xd8d4cc],    // 低層(戸建て・アパート)
               [0xc9c8c4,0xd4d0c8,0xbdbab4,0xcfd3d6,0xd8d3c9],             // 中層
@@ -6258,15 +6303,15 @@ if(PLB){
       const faceAW=(V,n)=>{ const l=Math.hypot(n[0],n[2])||1, tx=-n[2]/l, tz=n[0]/l; let lo=1e9,hi=-1e9; const us=V.map(v=>{const u=v[0]*tx+v[2]*tz; lo=Math.min(lo,u); hi=Math.max(hi,u); return u;});
         return us.map(u=>[u-lo,hi-lo,b.fh,128*Math.min(b.st||0,60)]); };
       if(b.l2){
-        /* LOD2:屋根面・壁面をそのまま。屋根は上向き、壁は建物の重心から外向きに表を向ける。傾いた屋根面は灰色(陸屋根はそのまま) */
+        /* LOD2:屋根面・壁面をそのまま。屋根は上向き、壁は点の並び順のまま。傾いた屋根面は灰色(陸屋根はそのまま) */
         for(const S of b.l2){
           const r=polyTri3(S.V), V=y0?S.V.map(v=>[v[0],v[1]+y0,v[2]]):S.V; let n=r.n;   // 面の点の高さは基部から
           if(S.t===1){ if(n[1]<0) n=[-n[0],-n[1],-n[2]]; }
-          else{
-            let mx=0,mz=0; for(const v of S.V){mx+=v[0];mz+=v[2];} mx=mx/S.V.length-b.cx; mz=mz/S.V.length-b.cz;
-            if(n[0]*mx+n[2]*mz<0) n=[-n[0],-n[1],-n[2]];
-          }
-          if(S.t!==1){ let my=-1e9; for(const v of S.V) my=Math.max(my,v[1]); cur=[code,y0+Math.min(b.eave,my),b.seed,y0]; }   // 壁ごとの上端(低い棟の壁)
+          /* 壁は点の並び順のまま(CityGML の面は外から見て反時計回り)。以前は建物の重心から外向きに直していて、塔が敷地の隅に
+             ある建物・L字の建物など 510棟 3,483面の壁が裏返り、外から見ると抜けていた(2026-12-24)。
+             窓の上端は、上の辺が水平な壁(塔・陸屋根)はその壁の高さ、斜めの壁(妻面)は屋根面の最も低い所 */
+          else{ let my=-1e9, nt=0; for(const v of S.V) my=Math.max(my,v[1]); for(const v of S.V) if(my-v[1]<0.3) nt++;
+            cur=[code,y0+(nt>1?my:Math.min(b.eave,my)),b.seed,y0]; }
           const fa=Math.abs(n[1])<0.5?faceAW(V,n):null;
           if(S.uv&&PTX_READY.ok[S.ta]){                  // 写真のある面
             const U=S.uv, uvOf=i=>[U[2*i],U[2*i+1]];
@@ -6355,8 +6400,16 @@ if(PLB){
       if(b.pp>0){ const keep=cur; cur=[-1,y0+h,b.seed,y0];
         for(const w of WL) quad([w.a[0],yr,w.a[1]],[w.d[0],yr,w.d[1]],[w.d[0],y0+h,w.d[1]],[w.a[0],y0+h,w.a[1]],[-w.nx,0,-w.nz],c.clone().multiplyScalar(0.92));
         cur=keep; }
+      /* 塔屋(屋上の機械室。推定):LOD2(屋根の形)の無い高さ 28m 以上の建物。外接矩形の 45%×40% の箱が足跡の 2m 内に収まるときだけ。
+         足跡の高さ h は最も高い所なので、塔屋のぶん(3.5〜5m)屋根を下げるのではなく上に足す(遠くの箱より少し高くなる) */
+      if(b.h>=28&&(b.wt===1||b.wt===2)&&!b.roofFlat){ const ux=b.ux, uz=b.uz, hw=b.w*0.225, hd=b.d*0.2, ph=3.5+1.5*bh(b.seed,57);
+        const cs=[[-hw,-hd],[hw,-hd],[hw,hd],[-hw,hd]].map(([p,q])=>[b.cx+ux*p-uz*q,b.cz+uz*p+ux*q]);
+        if(hw>1.5&&hd>1.5&&cs.every(p=>polyDist(Q,p[0],p[1])<-2.0)){ const keep=cur; cur=[-1,y0+h,b.seed,y0]; const pc=c.clone().multiplyScalar(0.8);
+          cs.forEach((a,i)=>{ const d=cs[(i+1)%4], l=Math.hypot(d[0]-a[0],d[1]-a[1]), mx=(a[0]+d[0])/2-b.cx, mz=(a[1]+d[1])/2-b.cz; let nx=(d[1]-a[1])/l, nz=-(d[0]-a[0])/l; if(nx*mx+nz*mz<0){nx=-nx;nz=-nz;}
+            quad([a[0],yr,a[1]],[d[0],yr,d[1]],[d[0],yr+ph,d[1]],[a[0],yr+ph,a[1]],[nx,0,nz],pc); });
+          quad([cs[0][0],yr+ph,cs[0][1]],[cs[1][0],yr+ph,cs[1][1]],[cs[2][0],yr+ph,cs[2][1]],[cs[3][0],yr+ph,cs[3][1]],[0,1,0],roof); cur=keep; b.pent=ph; } }
       // 屋上の室外機(共同住宅・業務の3階以上):重心のまわり、足跡の 1m 内に収まる所
-      if((b.wt===1||b.wt===2)&&nf>=3){
+      if((b.wt===1||b.wt===2)&&nf>=3&&!b.pent){
         for(let j=0;j<3;j++){ const du=(j-1)*1.6, ux=b.ux, uz=b.uz, x=b.cx+ux*du, z=b.cz+uz*du;
           const cs=[[-0.5,-0.4],[0.5,-0.4],[0.5,0.4],[-0.5,0.4]].map(([p,q])=>[x+ux*p-uz*q,z+uz*p+ux*q]);
           if(cs.every(p=>polyDist(Q,p[0],p[1])<-1.0)) obox([x,z],ux,uz,-uz,ux,-0.5,0.5,-0.4,0.4,yr,yr+0.7,AC_COL,false,'屋上の室外機',bi); }

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """plateau_import.py が作った建物から、JR 等の線路の上にある物(ホームの上屋・駅舎・人工地盤)を除いて plateau_bldg.js にする。
 
-    python3 -I tools/plateau_filter_jr.py <plateau_import の出力.js> gsi_rail.js plateau_bldg.js
+    python3 -I tools/plateau_filter_jr.py <plateau_import の出力.js> gsi_rail.js plateau_bldg.js [<plateau_tex の出力.js> plateau_tex.js]
+    (後の2つを渡すと、写真テクスチャの建物の番号も付け替える。押し出しに戻した建物の写真は除く)
 
   線路の中心から 1.7m 以内に足跡が掛かる建物を除く(線路上空の建物とホームの上屋は、gsi_rail.js の decks・roofs と 8a章が描く)。
   並び(PLT1・PL2A・use64・str64)は plateau_import.py の encode / encode_lod2 と同じ。
@@ -21,6 +22,7 @@ def load(p):
 
 def main():
     src, rail, out = sys.argv[1:4]
+    tex = sys.argv[4:6]
     d, g = load(src), load(rail)
     b = base64.b64decode(d['b64'])
     n, o, items = struct.unpack('<I', b[4:8])[0], 8, []
@@ -69,7 +71,38 @@ def main():
     with open(out, 'w', encoding='utf-8') as f:
         f.write('// 沿線の建物(足跡+高さ+LOD2)。出典:%s(CC BY 4.0)を加工。tools/plateau_import.py → plateau_filter_jr.py が作る。手で直さない\n' % d['source'])
         f.write('globalThis.PLATEAU_BLDG=' + json.dumps(d, ensure_ascii=False) + ';\n')
+    if tex:
+        retex(tex[0], tex[1], keep, new, set(bad), base64.b64decode(load(src)['lod2b64']))
     print('建物', n, '→', d['count'], ' LOD2', d['lod2'], ' 面が閉じていないので足跡の押し出しに戻した LOD2', len(bad))
+
+
+def retex(src, out, keep, new, bad, L):
+    """PTX1(plateau_tex.py)の建物の番号を付け替える。面ごとの点の数は LOD2 の並び L から"""
+    n, o, nv = struct.unpack('<I', L[4:8])[0], 8, {}
+    for _ in range(n):
+        bi, ns = struct.unpack('<IH', L[o:o + 6])
+        o += 6
+        nv[bi] = []
+        for _ in range(ns):
+            nv[bi].append(L[o + 1])
+            o += 2 + 6 * L[o + 1]
+    t = open(src, encoding='utf-8').read()
+    i = t.index('{')
+    d = json.loads(t[i:t.rindex('}') + 1])
+    b = base64.b64decode(d['uv64'])
+    n, o, r, m = struct.unpack('<I', b[4:8])[0], 8, bytearray(), 0
+    for _ in range(n):
+        a, (bi, ns) = o, struct.unpack('<IH', b[o:o + 6])
+        o += 9
+        for j in range(ns):
+            o += 1 if b[o] == 255 else 1 + 4 * nv[bi][j]
+        if keep[bi] and bi not in bad:
+            r += struct.pack('<I', int(new[bi])) + b[a + 4:o]
+            m += 1
+    assert o == len(b)
+    d['uv64'] = base64.b64encode(b[:4] + struct.pack('<I', m) + bytes(r)).decode()
+    open(out, 'w', encoding='utf-8').write(t[:i] + json.dumps(d, ensure_ascii=False) + t[t.rindex('}') + 1:])
+    print('写真のある建物', n, '→', m)
 
 
 def closed(S, foot):

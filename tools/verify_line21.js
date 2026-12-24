@@ -18,7 +18,7 @@ const X = require('./stub_three')(path,
   'WIRES:(typeof WIRES!=="undefined"?WIRES:null),' +
   'POLE_S:(typeof POLE_S!=="undefined"?POLE_S:[]),' +
   'PIERS:(typeof PIERS!=="undefined"?PIERS:[]),' +
-  'XINGS:XINGS,MNT:MNT,PULL:PULL,VIA_THRU:VIA_THRU,' +
+  'XINGS:XINGS,MNT:MNT,PULL:PULL,VIA_THRU:VIA_THRU,TRUSS:TRUSS,prjXY:prjXY,' +
   'WIRE_CAT:WIRE_CAT,WIRE_TRO:WIRE_TRO,BEAM_LOW:BEAM_LOW,POLE_TOP:POLE_TOP,' +
   'VIA_COLS:(typeof VIA_COLS!=="undefined"?VIA_COLS:[]),STRUCT:(typeof STRUCT!=="undefined"?STRUCT:[]),' +
   'ROAD_SKIP:ROAD_SKIP,PS0:PS0,PLATS:PLATS,VIA_CH:VIA_CH,' +
@@ -395,15 +395,21 @@ if (X.TRACKS && X.WIRES) {
   const V = {
     COL_IN: 1.0,       // 柱の中心は桁端から1.0m以上内側(側道に出ない)
     COL_GAP: 9.6,      // 1列の柱の間隔の上限[m](横梁の支間)
-    SPAN_MAX: 34, THRU_MAX: 90,     // 柱の列の間隔の上限[m]:標準の桁・下路桁と下路トラス(登録簿 VIA_THRU の径間だけ)
+    SPAN_MAX: 34, THRU_MAX: 90,     // 柱の列の間隔の上限[m]:標準の桁・下路桁(登録簿 VIA_THRU の径間だけ)
+    TRUSS_L: 100,      // 八ツ山跨線線路橋の全長[m](公表。鉄道コム・乗りものニュースの報道。径間はこれより長くない)
+    TRUSS_PAR: 0.35,   // 下路トラスの上の地覆の上端(レール面から)[m]。施工イメージでは床の縁に壁が無く主構が見える
     PAR_H: 2.1,        // 高欄の上端(レール面から)[m]=従来の防音壁と同じ
     BODY_HW: 1.39 + 0.06, BODY_Y: [0.3, 4.3],
   };
   const C = X.VIA_COLS;
   ok('柱の列がある', C.length > 100, '100列以上', C.length + '列');
   let bIn = null, bGap = null, bSpan = null, bTop = null;
+  const onTruss = (s) => X.VIA_THRU.some((t) => t.truss && s > t.s0 - 0.01 && s < t.s1 + 0.01);
   for (let i = 0; i < C.length; i++) {
     const c = C[i], h = X.deckHalf(c.s);
+    if (i > 0 && c.s - C[i - 1].s > (X.VIA_THRU.some((t) => t.s0 <= C[i - 1].s + 1 && t.s1 >= c.s - 1) ? (onTruss((c.s + C[i - 1].s) / 2) ? V.TRUSS_L : V.THRU_MAX) : V.SPAN_MAX) + 1e-6 && !bSpan)
+      bSpan = [C[i - 1].s.toFixed(0) + '〜' + c.s.toFixed(0), (c.s - C[i - 1].s).toFixed(0) + 'm'];
+    if (onTruss(c.s)) continue;        // 鉄橋の両端の橋脚は桁の外の主構を受けるので、下の「八ツ山の鉄橋」で別に測る
     if (c.offs.length < 2 && !bIn) bIn = ['s=' + c.s.toFixed(0), c.offs.length + '本'];
     for (const o of c.offs) if (Math.abs(o) > h - V.COL_IN + 1e-6 && !bIn) bIn = ['s=' + c.s.toFixed(0), 'off=' + o.toFixed(2), '桁端' + h.toFixed(2)];
     for (let k = 1; k < c.offs.length; k++) {
@@ -411,14 +417,10 @@ if (X.TRACKS && X.WIRES) {
       if (g > V.COL_GAP && !bGap) bGap = ['s=' + c.s.toFixed(0), g.toFixed(2) + 'm'];
     }
     if (Math.abs(c.top - (X.railY(c.s) - 2.4)) > 0.01 && !bTop) bTop = ['s=' + c.s.toFixed(0), c.top.toFixed(2)];
-    if (i > 0) {
-      const d = c.s - C[i - 1].s;
-      if (d > (X.VIA_THRU.some((t) => t.s0 <= C[i - 1].s + 1 && t.s1 >= c.s - 1) ? V.THRU_MAX : V.SPAN_MAX) + 1e-6 && !bSpan) bSpan = [C[i - 1].s.toFixed(0) + '〜' + c.s.toFixed(0), d.toFixed(0) + 'm'];
-    }
   }
   ok('柱が桁の下に収まる', bIn === null, '桁端から' + V.COL_IN + 'm以上内側・2本以上', bIn ? bIn.join(' ') : '全て');
   ok('1列の柱の間隔', bGap === null, '≤' + V.COL_GAP + 'm', bGap ? bGap.join(' ') : '全て');
-  ok('柱の列の間隔(支間)', bSpan === null, '≤' + V.SPAN_MAX + 'm(下路桁・トラスは ≤' + V.THRU_MAX + 'm)', bSpan ? bSpan.join(' ') : '全て');
+  ok('柱の列の間隔(支間)', bSpan === null, '≤' + V.SPAN_MAX + 'm(下路桁 ≤' + V.THRU_MAX + 'm・八ツ山の鉄橋 ≤' + V.TRUSS_L + 'm)', bSpan ? bSpan.join(' ') : '全て');
   ok('柱の上端=横梁の下端', bTop === null, 'レール面-2.4m', bTop ? bTop.join(' ') : '全て');
   const GAPS = [[485, 493], [553, 600]];       // 西の高欄を切ってよい範囲(斜路の乗り入れ口・保守線が高架の縁を横切る所)
   // 床版と高欄が全線に途切れなく続く(登録簿の区間を合成して隙間を探す)
@@ -439,7 +441,7 @@ if (X.TRACKS && X.WIRES) {
     if (q.tag !== '高欄') continue;
     const s = (q.s0 + q.s1) / 2, top = q.y1 - Math.max(X.railY(q.s0), X.railY(q.s1));
     const h = Math.max(X.deckHalf(q.s0), X.deckHalf(q.s1)) + 0.06;   // 笠木は外へ6cm張り出す
-    if (Math.abs(top - V.PAR_H) > 0.05 && !bP) bP = ['s=' + s.toFixed(0), '高さ' + top.toFixed(2)];
+    if (Math.abs(top - (onTruss(q.s0 + 0.1) && onTruss(q.s1 - 0.1) ? V.TRUSS_PAR : V.PAR_H)) > 0.05 && !bP) bP = ['s=' + s.toFixed(0), '高さ' + top.toFixed(2)];
     const outer = Math.max(Math.abs(q.o0), Math.abs(q.o1));
     // 掃引は2m標本・誤差2cmで間引くので、標本の間の曲がり(幅のなめらかな変化)ぶんを8cmまで許す
     // (登録簿は横に動く所を細かく切るので、標本の間の直線の上の点も測る。幅の変わり始めで最大7cm。床版も同じ標本で描く)
@@ -449,7 +451,7 @@ if (X.TRACKS && X.WIRES) {
   // 高架の部品(高欄・ケーブルトラフ・柱・梁)が車両の通る空間に入らない
   let bC = null, n = 0;
   for (const q of X.STRUCT) {
-    if (['高欄', 'ケーブルトラフ', '柱', '横梁', '縦梁'].indexOf(q.tag) < 0) continue;
+    if (['高欄', 'ケーブルトラフ', '柱', '横梁', '縦梁', '下路トラス'].indexOf(q.tag) < 0) continue;
     n++;
     for (const s of [q.s0, (q.s0 + q.s1) / 2, q.s1]) {
       const y = X.railY(s);
@@ -462,6 +464,28 @@ if (X.TRACKS && X.WIRES) {
     }
   }
   ok('高架の部品が車両に当たらない', bC === null, '0件(' + n + '部品)', bC ? bC.join(' ') : '0件(' + n + '部品)');
+
+  /* ---- 3b. 八ツ山跨線線路橋(下路トラス)の形。基準は公表と施工イメージ(鉄道コム https://www.tetsudo.com/report/529/ 。
+     reference/official_tokyo.md の「八ツ山跨線線路橋」):白・全長 100m・9格間のワーレン(垂直材なし)・弓なりの上弦・まっすぐな主構 */
+  const R = { L: 100, L_TOL: 1.5, PANELS: 9, WHITE: 0xd8, RISE: 1.5, STRAIGHT: 0.05, HEAD: [8, 13] };
+  ok('八ツ山の鉄橋がある', X.TRUSS.length === 1, '1橋', X.TRUSS.length + '橋');
+  for (const T of X.TRUSS) {
+    const d2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]), a = T.low[0], b = T.low[T.low.length - 1], L = d2(a, b);
+    ok('鉄橋の全長', Math.abs(L - R.L) <= R.L_TOL, R.L + 'm ±' + R.L_TOL, L.toFixed(1) + 'm');
+    ok('鉄橋の格点', T.low.length === R.PANELS + 1 && T.up.length === R.PANELS, '下弦 ' + (R.PANELS + 1) + '・上弦 ' + R.PANELS, '下弦 ' + T.low.length + '・上弦 ' + T.up.length);
+    let near = 1e9; for (const u of T.up) for (const l of T.low) near = Math.min(near, d2(u, l));
+    ok('鉄橋に垂直材が無い(上弦と下弦の格点が互い違い)', near >= L / R.PANELS * 0.4, '水平の間隔 ≥' + (L / R.PANELS * 0.4).toFixed(1) + 'm', near.toFixed(2) + 'm');
+    const H = T.up.map((u) => { const t = d2(a, u) / L; return u[1] - (a[1] + (b[1] - a[1]) * t); }), m = Math.floor((H.length - 1) / 2);      // 下弦の線からの上弦の高さ
+    let mono = true; for (let i = 0; i < m; i++) if (H[i + 1] <= H[i] || H[H.length - 2 - i] <= H[H.length - 1 - i]) mono = false;
+    ok('鉄橋の上弦が弓なり', mono && H[m] - Math.max(H[0], H[H.length - 1]) >= R.RISE && H[0] >= R.HEAD[0] && H[m] <= R.HEAD[1], '中央が端より ' + R.RISE + 'm 以上高い・主構高 ' + R.HEAD.join('〜') + 'm', '端 ' + H[0].toFixed(1) + '・中央 ' + H[m].toFixed(1) + 'm');
+    let off = 0; for (const q of T.low.concat(T.up)) off = Math.max(off, Math.abs((q[0] - a[0]) * (b[2] - a[2]) - (q[2] - a[2]) * (b[0] - a[0])) / L);
+    ok('鉄橋の主構がまっすぐ', off <= R.STRAIGHT, '≤' + R.STRAIGHT + 'm', off.toFixed(3) + 'm');
+    ok('鉄橋の色が白', [16, 8, 0].every((k) => ((T.col >> k) & 255) >= R.WHITE), '各色 ≥' + R.WHITE, '#' + T.col.toString(16));
+    let bad = null;
+    for (const s of [T.s0, T.s1]) { const c = C.find((q) => Math.abs(q.s - s) < 0.01); if (!c || c.offs.length !== 2) { bad = 's=' + s + ' に橋脚が無い'; continue; }
+      [-1, 1].forEach((sg, k) => { const p = T.at(s, sg), o = X.prjXY(p[0], p[1]).off; if (Math.abs(o - c.offs[k]) > 1.1) bad = 's=' + s + ' 柱 ' + c.offs[k].toFixed(2) + ' 主構 ' + o.toFixed(2); }); }
+    ok('鉄橋の橋脚が主構の下', bad === null, '主構から ≤1.1m', bad || '両端');
+  }
 }
 
 /* ---- 4. 仙川の掘割(利用者指示 2026-10-11:仙川駅は左右の土地より7m 程度低い掘割の中の駅) ----------------

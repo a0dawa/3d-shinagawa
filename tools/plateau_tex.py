@@ -184,13 +184,147 @@ class Skyline:
         return max(s[1] for s in self.sk)
 
 
+def normal(V):
+    """3次元の多角形の法線(点の並び順のまま。CityGML の面は外から見て反時計回り=外向き)"""
+    n = [0.0, 0.0, 0.0]
+    for i in range(len(V)):
+        p, q = V[i], V[(i + 1) % len(V)]
+        n[0] += (p[1] - q[1]) * (p[2] + q[2])
+        n[1] += (p[2] - q[2]) * (p[0] + q[0])
+        n[2] += (p[0] - q[0]) * (p[1] + q[1])
+    h = math.hypot(*n) or 1.0
+    return [v / h for v in n]
+
+
+def srgb2lin(im):
+    import numpy as np
+    v = np.asarray(im, np.float32) / 255
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def lin2srgb(v):
+    import numpy as np
+    v = np.clip(v, 0, 1)
+    return np.round(255 * np.where(v <= 0.0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - 0.055)).astype(np.uint8)
+
+
+def shoulder(v):
+    """0.6 より明るい所を 0.85 へなだらかに寄せる(白飛びを防ぐ)"""
+    import numpy as np
+    return np.where(v > 0.6, 0.6 + 0.25 * (1 - np.exp(-(v - 0.6) / 0.25)), v)
+
+
+def hidden(blds, e, G={}):
+    """壁 e の中心から外へ 2〜14m の所に、別の建物が「中心の高さ+距離」より高く建っているか(45°の斜め撮影で隠れる)。
+    G=足跡の升目(20m)の索引(1回だけ作る)"""
+    if not G:
+        for i, b in enumerate(blds):
+            xs, zs = [p[0] for p in b[0]], [p[1] for p in b[0]]
+            for gx in range(int(min(xs) // 20), int(max(xs) // 20) + 1):
+                for gz in range(int(min(zs) // 20), int(max(zs) // 20) + 1):
+                    G.setdefault((gx, gz), []).append(i)
+    cx, cy, cz = e[7]
+    for d in (2, 4, 7, 10, 14):
+        x, z = cx + e[6][0] * d, cz + e[6][2] * d
+        for i in G.get((int(x // 20), int(z // 20)), ()):
+            if i == e[0] or blds[i][1] < cy + d:
+                continue
+            P, ins = blds[i][0], False
+            for k in range(len(P)):
+                (ax, az), (bx, bz) = P[k - 1], P[k]
+                if (az > z) != (bz > z) and x < (bx - ax) * (z - az) / (bz - az) + ax:
+                    ins = not ins
+            if ins:
+                return True
+    return False
+
+
+# 壁の写真の補正の目安(推定。見え方を合わせるための値で、資料の値ではない)
+WHITE_Y, WHITE_TO, WALL_MAX = 0.55, 0.50, 0.56   # 写真の中で日の当たる白い壁の明るさ(リニア)→ モデルの白い壁の反射率・上限
+CAST_MAX = 1.06                                  # 青が赤のこの倍を超えるぶんは、空の色が乗った物とみなして弱める
+
+
+def delight(S, a):
+    """写真に焼き付いた光(日なた・日陰、空の青)を弱める。ビューアが自分の光で照らすので、二重に効くのを防ぐ。
+    面ごとに壁の色(明るさの 60〜95% の画素の平均=窓と影を除く)を測り、建物ごとに、いちばん明るい向き(8方位)の壁へ
+    ほかの向きをそろえる。戻り値:(面 → RGB の倍率(リニア), 建物 → 壁の色 sRGB)"""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    W3 = np.array([0.2126, 0.7152, 0.0722])
+    by = {}
+    for k, e in enumerate(S):
+        by.setdefault(e[2], []).append(k)
+    c = {}
+    for img, ks in by.items():
+        im = Image.open(os.path.join(a.images, img)).convert('RGB')
+        W, H = im.size
+        for k in ks:
+            U = [(u[0] * W, (1 - u[1]) * H) for u in S[k][3]]
+            x0, y0 = max(0, int(min(u[0] for u in U))), max(0, int(min(u[1] for u in U)))
+            x1, y1 = min(W, int(max(u[0] for u in U)) + 1), min(H, int(max(u[1] for u in U)) + 1)
+            if x1 - x0 < 1 or y1 - y0 < 1:
+                continue
+            m = Image.new('1', (x1 - x0, y1 - y0))
+            if len(U) > 2:
+                ImageDraw.Draw(m).polygon([(u[0] - x0, u[1] - y0) for u in U], fill=1, outline=1)
+            px = srgb2lin(np.asarray(im.crop((x0, y0, x1, y1))))[np.asarray(m)]
+            if len(px) < 1:
+                continue
+            Y = px @ W3
+            lo, hi = np.percentile(Y, [60, 95])
+            sel = (Y >= lo) & (Y <= hi)
+            c[k] = (px[sel] if sel.any() else px).mean(0) + 1e-4       # 画素が1〜2個の小さな面は全部の平均
+    B = {}
+    for k in c:
+        B.setdefault(S[k][0], []).append(k)
+    gain, tone = {}, {}
+    for bi, ks in B.items():
+        D = {}                                       # 向き → [Σ色×面積, Σ面積]
+        for k in ks:
+            n = S[k][6]
+            if S[k][5] and abs(n[1]) < 0.5:
+                q = D.setdefault(int(round(math.atan2(n[2], n[0]) / (math.pi / 4))) % 8, [np.zeros(3), 0.0])
+                q[0] += c[k] * S[k][4]
+                q[1] += S[k][4]
+        tot = sum(q[1] for q in D.values())
+        if tot <= 0:
+            continue
+        C = {d: q[0] / q[1] for d, q in D.items() if q[1] > 0}
+        ref = max((d for d in C if D[d][1] >= 0.08 * tot), key=lambda d: C[d] @ W3)
+        R = C[ref].copy()
+
+        def uncast(v):                               # 青かぶりを弱める(明るさは保つ)
+            w = v.copy()
+            if w[2] > w[0] * CAST_MAX:
+                e = (w[2] / (w[0] * CAST_MAX)) ** 0.42
+                w[0] *= e
+                w[2] /= e
+                w[1] = min(w[1], max(w[0], w[2]) * 1.03)
+            return w * ((v @ W3) / (w @ W3))
+        T = uncast(R)
+        Yr = R @ W3
+        T *= min(WALL_MAX, WHITE_TO * (Yr / WHITE_Y) ** 0.75) / Yr      # モデルの明るさへ(暗いガラスのビルは暗いまま)
+        tone[bi] = lin2srgb(T).astype(float)
+        for k in ks:
+            n = S[k][6]
+            if S[k][5] and abs(n[1]) < 0.5:
+                v = C[int(round(math.atan2(n[2], n[0]) / (math.pi / 4))) % 8]
+                gain[(bi, S[k][1])] = np.clip(T / v, 0.4, 9.0) ** 0.92 * 0.97
+            else:                                    # 屋根:青かぶりだけ
+                gain[(bi, S[k][1])] = uncast(c[k]) / c[k] * min(1.3, 0.5 / (c[k] @ W3))
+    one = np.ones(3)
+    for e in S:
+        gain.setdefault((e[0], e[1]), one)
+    return gain, tone
+
+
 def build(blds, tex, a, proj):
     import numpy as np
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = 50_000_000
     f_s, s_end = along(proj, a.margin)
     # 1) LOD2 の面ごとに写真の座標(PL2A と同じ切り詰め:面 65535 まで・点 255 まで)
-    S = []            # (建物の番号, 面の番号, 画像, [(x,y) 画素], 3次元の面積, 壁か)
+    S = []            # (建物の番号, 面の番号, 画像, [(x,y) 画素], 3次元の面積, 壁か, 外向きの法線, 面の中心 x,y,z)
     keep = {}
     for bi, b in enumerate(blds):
         if not b[3]:
@@ -209,7 +343,16 @@ def build(blds, tex, a, proj):
             if not t or len(t[1]) != 2 * srf[4]:
                 continue
             S.append((bi, j, t[0], [(t[1][2 * i], t[1][2 * i + 1]) for i in range(nv)],
-                      area3([(p[0], p[2], p[1]) for p in srf[1][:nv]]), srf[0] == 2))
+                      area3([(p[0], p[2], p[1]) for p in srf[1][:nv]]), srf[0] == 2,
+                      normal([(p[0], p[2], p[1]) for p in srf[1][:nv]]),
+                      [sum(p[q] for p in srf[1][:nv]) / nv for q in (0, 2, 1)]))
+    gain, tone = delight(S, a) if a.delight else ({}, {})     # 面ごとの明るさ・色の補正と、建物の壁の色
+    if a.min_h > 0:                                           # 低い建物は色だけ使う(近くで見るとぼやけるので貼らない)
+        S = [e for e in S if blds[e[0]][1] >= a.min_h]
+    if a.occl:                                                # すぐ前に別の建物がある壁は、斜めの空撮に写らず隣の建物が写り込むので貼らない
+        n0 = len(S)
+        S = [e for e in S if not (e[5] and e[4] < 600 and hidden(blds, e))]   # 大きな壁(塔の面など)は一部だけ隠れるので残す
+        print('前の建物に隠れるので貼らない壁 %d / %d' % (n0 - len(S), n0))
     # 2) 画像ごとに面の矩形が重なる物をまとめる(まとまり=切り出す単位)
     by_img = {}
     for k, e in enumerate(S):
@@ -297,6 +440,8 @@ def build(blds, tex, a, proj):
         src = cache[img][e[2]:e[4], e[1]:e[3]]
         w, h = e[8]
         im = np.asarray(Image.fromarray(src).resize((w, h), Image.LANCZOS)) if (w, h) != (src.shape[1], src.shape[0]) else src
+        if gain:                                                # 切り出しは面ごと(--delight は --fill 2 と使う)
+            im = lin2srgb(shoulder(srgb2lin(im) * gain[(S[e[5][0]][0], S[e[5][0]][1])]))
         im = np.pad(im, ((P, P), (P, P), (0, 0)), mode='edge')
         ai, x, y = place[n]
         if occ[ai][y:y + h + 2 * P, x:x + w + 2 * P].any():
@@ -314,7 +459,7 @@ def build(blds, tex, a, proj):
         AH, AW = canv[ai].shape[0], canv[ai].shape[1]
         kx, ky = w / (x1 - x0), h / (y1 - y0)
         for k in ks:
-            bi, j, _, U, m2, wall = S[k]
+            bi, j, _, U, m2, wall = S[k][:6]
             pts = []
             for u, v in U:
                 X = ax + P + (u * W - x0) * kx
@@ -329,12 +474,14 @@ def build(blds, tex, a, proj):
                     c = col.setdefault(bi, [np.zeros(3), 0.0])
                     c[0] += r.mean(axis=0) * m2
                     c[1] += m2
+    if tone:                                                    # 建物の色=補正した後の壁の色(窓・影を除いた明るい所)
+        col = {bi: [c * 1.0, 1.0] for bi, c in tone.items()}
     return keep, uv, col, canv, isl
 
 
 def encode_ptx(blds, keep, uv, col):
     out = bytearray(b'PTX1')
-    items = [bi for bi in sorted(keep) if any((bi, j) in uv for j in range(min(65535, len(blds[bi][3]))))]
+    items = [bi for bi in sorted(keep) if bi in col or any((bi, j) in uv for j in range(min(65535, len(blds[bi][3]))))]
     out += struct.pack('<I', len(items))
     for bi in items:
         surf = blds[bi][3][:65535]
@@ -372,12 +519,17 @@ def main():
     ap.add_argument('--group', type=float, default=240.0, help='同じ詰め合わせに寄せる s の幅[m](ビューアのまとまりと同じ)')
     ap.add_argument('--margin-s', type=float, default=80.0, help='事業区間の両端の外へ取る余裕[m]')
     ap.add_argument('--dist', type=float, default=500.0, help='折れ線からこの距離より遠い建物の写真は詰めない[m]')
+    ap.add_argument('--delight', action='store_true', help='写真に写り込んだ日なた・日陰と青かぶりを、壁の向きごとにそろえる')
+    ap.add_argument('--min-h', type=float, default=0.0, help='この高さ[m]未満の建物は写真を貼らず、壁の色だけ入れる')
+    ap.add_argument('--occl', action='store_true', help='すぐ前に別の建物があって空から見えない壁は貼らない')
     ap.add_argument('--quality', type=int, default=82, help='JPEG の品質')
     ap.add_argument('--zip', action='append', default=[], help='画像が無いとき取り出す区市の CityGML の zip の URL(先に書いた方を優先)')
     ap.add_argument('--used', default=None, help='ビューアが描く LOD2 の建物の一覧(tools/plateau_used.js の出力)。その建物の写真だけ詰める')
     ap.add_argument('--cache', default=None, help='読んだ結果を pickle で置く所(作り直しを速くする。中身は自分が作った物だけ)')
     ap.add_argument('gml', nargs='+')
     a = ap.parse_args()
+    if a.delight:
+        a.fill = 2.0                              # 面ごとに切り出す(面ごとに補正が違う)
     proj = PI.html_projection(a.html)
     if a.cache and os.path.exists(a.cache):
         blds, tex = pickle.load(open(a.cache, 'rb'))

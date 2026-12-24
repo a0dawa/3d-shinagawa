@@ -11,7 +11,7 @@
 Copyright (c) 2026 a0とnonkyuruの駅攻略
 - プログラム(keikyu_shinagawa_3d.html のコード、tools/ の中のスクリプト) …… MIT License(LICENSE)
   京王線の3Dビューア(3d-keio)のエンジンを複製・改造したもの(同じ著作者)
-- plateau_bldg.js …… 国土交通省 Project PLATEAU の 3D都市モデルの加工物(下の 0。CC BY 4.0)
+- plateau_bldg.js・plateau_tex.js …… 国土交通省 Project PLATEAU の 3D都市モデルの加工物(下の 0。CC BY 4.0)
 - plateau_land.js・plateau_dem.js・gsi_rail.js …… 国土地理院・東京都のデータの加工物(下の1・2)
 - gsi_trees.js …… 地理院タイル「全国最新写真(シームレス)」の航空写真の緑から推定した木の位置と半径(数値のみ。写真は含まない。下の3。tools/ortho_trees.py)
   ※plateau_land.js・plateau_dem.js の名前の plateau_ はデータの形式の名残。中身は国土地理院・東京都のデータ
@@ -21,11 +21,11 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
 
 ■ 表示が必要なもの(ライセンス上の義務)
 
-0. 建物 …… plateau_bldg.js(2026-12-23 から)
+0. 建物 …… plateau_bldg.js(2026-12-23 から)・建物の写真 plateau_tex.js(2026-12-24 から)
    出典:国土交通省 3D都市モデル(Project PLATEAU)2025年度 港区・品川区(CC BY 4.0)  https://www.mlit.go.jp/plateau/
    加工の内容:建物の外形・高さ・屋根の面(LOD2)・用途・階数を取り出し、線路の上の建物を外した(tools/plateau_import.py・plateau_filter_jr.py)。
-         窓・外壁・付属物は推定。
-   画面の表示:右下に「建物:国土交通省 3D都市モデル(Project PLATEAU)2025年度 港区・品川区(CC BY 4.0)を加工」と出す。
+         窓・外壁・付属物は推定。写真は LOD2 の壁と屋根の画像を縮めて詰め合わせ、明るさと青みを直した(tools/plateau_tex.py)。
+   画面の表示:右下に「建物・建物の写真:国土交通省 3D都市モデル(Project PLATEAU)2025年度 港区・品川区(CC BY 4.0)を加工」と出す。
 
 1. 道路・水面・JR 等の線路 …… plateau_land.js / gsi_rail.js
    出典:国土地理院 地理院タイル(ベクトルタイル「地理院地図Vector」experimental_bvmap、z16)

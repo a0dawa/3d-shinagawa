@@ -24,6 +24,8 @@ const REF = {
   //   駅ビル 地上10階・建築面積 約11,020m2・最高 約58〜59m(公表。地盤を TP3.0〜3.5 とみて上端 TP61〜62.5)
   NK: { T: [7000, 0.12], P: [3800, 0.12], B: [11020, 0.06], TOP: [61, 62.5], ST: 9, ROAD_W: [11, 13], GRADE: 0.09, CLR: 6.0, PIER: 2.2, STA_H: [18, 24] },
   // 現況の京急線の高さ(東京都 区部点群 2024年度を線路の帯で測った値。[s, TP]。新馬場の高架・北品川の地上駅の南・北品川・八ツ山・品川の高架駅)
+  // PLATEAU の写真(plateau_tex.js):写真の色を使う建物の数・写真の面の数の下限、写真を貼る高さの下限[m](低い建物は近くでぼやけるので色だけ)、壁の色の範囲(青/赤の比の上限=青かぶりを取ってあるか・暗すぎない)
+  TEX: { B: 300, S: 5000, H: 28, BLUE: 1.35, DARK: 0x20 },
   NOW: [[0, 12.4], [560, 8.6], [680, 8.6], [922, 9.9], [1396, 9.4]], NOW_TOL: 0.7,
 };
 let ng = 0; const rows = [];
@@ -114,6 +116,32 @@ ok('建物の数・木の数', B.length >= REF.BLD && T.length >= REF.TREE, '≥
       h = Math.max(h, Math.abs(q.y - X.surfH(q.x, q.z))); if (j.s > X.GRD_S && j.s < X.DOM.x1 && Math.abs(j.off) < half(j.s, j.off) && !gr) gr = 's=' + j.s.toFixed(0) + ' off=' + j.off.toFixed(1); } }
   P.forEach((m, i) => { const q = X.pedPos(m); if (Math.hypot(q.x - p0[i].x, q.z - p0[i].z) > 1) mv++; });
   ok('歩道を人が歩く', P.length >= REF.PED.N && !bad && mv > 0.85 * P.length, '≥' + REF.PED.N + '人・歩道の幅の内', P.length + '人・動いた ' + mv + (bad ? ' ' + bad : '')); ok('歩く人の高さ・地平区間に入らない', h <= REF.PED.STEP && !gr, '≤' + REF.PED.STEP + 'm・0回', h.toFixed(2) + 'm・' + (gr || '0回'));
+}
+/* LOD2 の壁の向きと写真(2026-12-24。以前は塔が敷地の隅にある建物などで 3,483面の壁が裏返り、外から抜けて見えた)。
+   CityGML の面は外から見て反時計回り。データの並び順から求めた法線の向きに、描いた頂点の法線がそろっているか */
+{
+  let nW = 0, bad = 0, ex = null, nT = 0, uvBad = 0; const key = (x, y, z, n) => [x, y, z].map((v) => Math.fround(v).toFixed(1)).join() + '|' + n.map((v) => Math.round(v * 20)).join();
+  const cl = []; const VT = new Set();
+  for (const C of X.CITY_LODS) {
+    if (!C.B || !C.B.some((b) => b.l2)) continue;
+    if (!C.m[0]) C.m[0] = C.make(C);
+    const V = new Set();
+    for (const m of [C.m[0]].concat(C.mt || [])) { const p = m.geometry.attributes.position.array, n = m.geometry.attributes.normal.array;
+      for (let i = 0; i < p.length; i += 3) { const a = [n[i], n[i + 1], n[i + 2]]; for (const d of [0, 0.02, -0.02]) V.add(key(p[i], p[i + 1], p[i + 2], a.map((v) => v + d))); }
+      if (m !== C.m[0]) { const u = m.geometry.attributes.uv.array; nT += u.length / 2; for (const v of u) if (!(v >= 0 && v <= 1)) uvBad++; } }
+    for (const b of C.B) if (b.l2) { let sx = 0, sz = 0, tot = 0;
+      for (const S of b.l2) { if (S.t === 1) continue; let nx = 0, ny = 0, nz = 0; const Q = S.V;
+        for (let i = 0; i < Q.length; i++) { const a = Q[i], c = Q[(i + 1) % Q.length]; nx += (a[1] - c[1]) * (a[2] + c[2]); ny += (a[2] - c[2]) * (a[0] + c[0]); nz += (a[0] - c[0]) * (a[1] + c[1]); }
+        const l = Math.hypot(nx, ny, nz); if (l < 6) continue; nW++; sx += nx; sz += nz; tot += Math.hypot(nx, nz);
+        if (![0, 0.02, -0.02].some((d) => V.has(key(Q[0][0], Q[0][1] + b.base, Q[0][2], [nx / l + d, ny / l + d, nz / l + d])))) { bad++; if (!ex) ex = at(Q[0][0], Q[0][2]); } }
+      if (tot > 0) cl.push(Math.hypot(sx, sz) / tot); }
+  }
+  ok('LOD2 の壁が外を向く', nW > 8000 && !bad, '3m²以上の壁すべて', bad ? bad + '面が逆 ' + ex : nW + '面');
+  const D = {}, fs = require('fs'), f = require('path').join(require('path').dirname(path), 'plateau_tex.js'); if (fs.existsSync(f)) new Function('globalThis', fs.readFileSync(f, 'utf8'))(D);
+  const t = D.PLATEAU_TEX, tb = B.filter((b) => b.tex > 0), hi = B.filter((b) => b.lod2 && b.h >= REF.TEX.H && b.texHex != null), nS = tb.reduce((a, b) => a + b.tex, 0);
+  ok('PLATEAU の写真を貼った建物と面', !!t && /PLATEAU/.test(t.source) && t.license === 'CC BY 4.0' && tb.length >= hi.length * 0.95 && nS >= REF.TEX.S && tb.every((b) => b.h >= REF.TEX.H) && nT > 3 * nS * 0.9 && !uvBad, '高さ ' + REF.TEX.H + 'm 以上の LOD2 の 95% 以上・出典あり', tb.length + '/' + hi.length + '棟・' + nS + '面・範囲外 ' + uvBad);
+  const c = B.filter((b) => b.texHex !== null && b.texHex !== undefined), w = c.filter((b) => { const r = b.texHex >> 16, g = (b.texHex >> 8) & 255, q = b.texHex & 255; return Math.max(r, g, q) < REF.TEX.DARK || q > r * REF.TEX.BLUE; });
+  ok('写真から取った壁の色', c.length >= REF.TEX.B && w.length <= c.length * 0.03, '≥' + REF.TEX.B + '棟・黒や真っ青が 3% 以下', c.length + '棟・外れ ' + w.length);
 }
 { // 再開発(計画):敷地の面積・高さ・階数・切り替え
   const S = X.PLAN.SITES, b = [], a = []; for (const k in REF.PLAN) { const s = S[k], r = REF.PLAN[k]; if (!s) { b.push(k + ' が無い'); continue; } const m = s.b.reduce((p, q) => q.h > p.h ? q : p), A = area(s.site), e = A / r[0] - 1; a.push(k + ' ' + (e * 100).toFixed(1) + '%');
