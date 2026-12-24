@@ -4,7 +4,7 @@
 const path = process.argv[2] || 'keikyu_shinagawa_3d.html';
 const X = require('./stub_three')(path, 'CITY:CITY,CITY_LODS:CITY_LODS,bldWinPatch:bldWinPatch,cityLod:cityLod,PLAN:PLAN,NOWV:NOWV,SG_DECK:SG_DECK,MNT:MNT,ROADS_PL:ROADS_PL,BRG:BRG,JRL:JRL,jrAt:jrAt,' +
   'RD_CARS:RD_CARS,RD_LANES:RD_LANES,stepRoadCars:stepRoadCars,carsDraw:carsDraw,PEDS:PEDS,SIDEWALKS:SIDEWALKS,pedPos:pedPos,stepPeds:stepPeds,surfH:surfH,terH:terH,' +
-  'NK:NK,JRP:JRP,JRS:JRS,CONC_IN:CONC_IN,KB:KB,CONC_EXT:CONC_EXT,STAIRS:STAIRS,'+
+  'NK:NK,JRP:JRP,JRS:JRS,CONC_IN:CONC_IN,KB:KB,GSR:GSR,trains:trains,placeTrain:placeTrain,K21:K21,TRAIN_CARS:TRAIN_CARS,scene:scene,CONC_EXT:CONC_EXT,STAIRS:STAIRS,'+
   'prjXY:prjXY,frame:frame,railY:railY,deckHalf:deckHalf,cutHalf:cutHalf,DECK_END:DECK_END,DOM:DOM,VIA_COLS:VIA_COLS,GRD_S:GRD_S,STA:STA,LOOP:LOOP,camera:camera,waterHit:waterHit,Y_TP:Y_TP');
 const REF = {
   BLD: 3000, TREE: 2500,       // 建物・木の数の下限(PLATEAU 2025年度と航空写真の緑から。線路から 480m の帯)
@@ -148,6 +148,19 @@ ok('建物の数・木の数', B.length >= REF.BLD && T.length >= REF.TREE, '≥
   ok('外装の距離とカメラの位置', [a, b].every((s) => !/cameraPosition/.test(s.fragmentShader) && /uniform vec3 uCam/.test(s.fragmentShader) && s.uniforms.uCam && s.uniforms.uCam.value === X.camera.position) && /mix\(phC,diffuseColor\.rgb,nb\)/.test(b.fragmentShader), 'uCam=カメラの位置・写真の壁も近くは外装', 'OK');
   let n = 0, t = 0; for (const C of X.CITY_LODS) for (const q of C.B || []) if (q.l2) { t++; if (q.l2.some((S) => (S.fl || 0) & 71)) n++; }
   ok('LOD2 の建物の1階(店先・入口・扉)', n >= t * 0.7, '≥70%の棟', n + '/' + t + '棟');
+}
+{ // 現況「今の姿」:線路の高さ=点群の実測・JR の線路の上の桁下・柱・列車が今の線路の上・品川の停車位置がホームの中・切り替えで元に戻る
+  const N = X.NOWV, all = []; X.scene.traverse((o) => all.push([o, o.layers.mask])); N.set(2);
+  const hid = N.list(), names = new Set(hid.map((o) => o.name)), nHid = N.hid ? N.hid.length : 0; let h = 0; for (const [s, y] of REF.NOW) if (s > 220) h = Math.max(h, Math.abs(N.at(s, 0).y + X.Y_TP - y));
+  let col = 9; for (const c of N.cols) for (const L of X.GSR.lines) for (let i = 1; i < L.p.length; i++) { const a = L.p[i - 1], b = L.p[i], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((c[0] - a[0]) * dx + (c[1] - a[1]) * dz) / (dx * dx + dz * dz || 1))); col = Math.min(col, Math.hypot(c[0] - a[0] - dx * t, c[1] - a[1] - dz * t)); }
+  let clr = 99, sh = 0; for (const q of N.L) { const r = X.prjXY(q[0], q[1]); if (r.s < 240 || r.s > 1740) continue; let d = 1e9; for (let i = 1; i < N.P.length; i++) { const a = N.P[i - 1], b = N.P[i], dx = b.x - a.x, dz = b.z - a.z, k = Math.max(0, Math.min(1, ((q[0] - a.x) * dx + (q[1] - a.z) * dz) / (dx * dx + dz * dz))); d = Math.min(d, Math.hypot(q[0] - a.x - dx * k, q[1] - a.z - dz * k)); } sh = Math.max(sh, d); } for (let s = N.truss[0]; s < N.truss[1]; s += 2) { for (const o of [-4, 0, 4]) { const p = N.at(s, o); if (!X.jrAt(p.x, p.z, 2.2)) continue; clr = Math.min(clr, p.y - 0.95 - (X.terH(p.x, p.z) + 0.3)); } }
+  // 許す差は八ツ山の急曲線(半径 約60〜100m)から:台車間 12.6m の弦の中央は 12.6²÷8R=0.2〜0.33m 内側、18m 間隔の弦は 0.1〜0.2m 短い。内側の線(半径がさらに 1.9m 小さい)と点の間隔 5m の誤差ぶんを足した
+  let off = 0, dy = 0, gap = 0, st = null; for (const t of X.trains) { const x0 = t.x; for (const x of [560, 900, 1000, 1240, 1541]) { t.x = x; X.placeTrain(t); let pv = null; for (const c of t.cars) { if (!c.visible) continue; const P = c.position; let y = 0, d = 1e9; for (let i = 1; i < N.P.length; i++) { const a = N.P[i - 1], b = N.P[i], dx = b.x - a.x, dz = b.z - a.z, k = Math.max(0, Math.min(1, ((P.x - a.x) * dx + (P.z - a.z) * dz) / (dx * dx + dz * dz))), e = Math.hypot(P.x - a.x - dx * k, P.z - a.z - dz * k); if (e < d) { d = e; y = a.y + (b.y - a.y) * k; } } off = Math.max(off, Math.abs(d - 1.9)); dy = Math.max(dy, Math.abs(P.y - y)); if (pv) gap = Math.max(gap, Math.abs(pv.distanceTo(P) - X.K21.PITCH)); pv = P.clone(); } }
+    if (t.dir > 0) { const head = 1430.016 + X.TRAIN_CARS * X.K21.PITCH / 2, a = head - N.shift(head), b = a - X.TRAIN_CARS * X.K21.PITCH, S = N.sta['品川']; st = [a, b]; if (!(a <= S[1] && b >= S[0])) st = null; } t.x = x0; }
+  N.set(0); const back = all.every(([o, m]) => o.layers.mask === m) && !N.sol.visible; for (const t of X.trains) X.placeTrain(t);
+  ok('今の姿:線路の高さ・桁下・柱', h <= REF.NOW_TOL && col >= 2.4 && clr >= 4.0 && sh <= 3 && N.X.length === 3, '点群 ±' + REF.NOW_TOL + 'm・平面 ±3m・JR から柱 ≥2.4m・桁下 ≥4.0m・踏切 3', h.toFixed(2) + 'm・' + sh.toFixed(1) + 'm・' + col.toFixed(1) + 'm・' + clr.toFixed(1) + 'm・踏切 ' + N.X.length);
+  ok('今の姿:列車が今の線路の上', off <= 0.75 && dy <= 0.35 && gap <= 0.55 && !!st, '横 ±0.75m・高さ ±0.35m・車両の間隔 ±0.55m・品川のホームの中に停車', off.toFixed(2) + '・' + dy.toFixed(2) + '・' + gap.toFixed(2) + 'm・停車 ' + (st ? st.map((v) => v.toFixed(0)).join('〜') : 'ホームの外'));
+  ok('今の姿:事業後の構造物を隠し、戻す', ['高架橋 934', '高架橋 1414', '駅 品川', '駅 北品川', '北口の広場と道路', '北品川駅の駅前広場', 'コンコースの内部', 'ホームドアの戸'].every((n) => names.has(n)) && !names.has('高架橋 -26') && !names.has('駅 新馬場') && nHid > 60 && back, '8種を隠す・新馬場は残す・OFF で元どおり', nHid + '個・戻り ' + (back ? 'OK' : 'NG') + '・復元した建物 ' + N.bld + '棟');
 }
 { // 北品川駅の駅前広場(品川区画街路第7号線):面積 約2,300m²・取付道路 延長 約140m・幅員 6〜8m(品川区の都市計画案)。建物・木・物が高架の柱や区域の外に出ない
   const K = X.KB, A = area(K.P), R = K.R, w = [], cl = [[5, 6], [4, 7], [3, 8], [2, 9], [1, 0]]; let L = 0, pm = null;
