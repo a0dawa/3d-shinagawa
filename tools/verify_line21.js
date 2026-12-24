@@ -491,16 +491,20 @@ if (X.TRACKS && X.WIRES) {
 /* ---- 3c. 泉岳寺方の上下線の段差。基準は東京都パンフレット p.4 縦断図(線の座標)と p.5 a-a 断面:s 1764 で 1.1m・1837 で 2.1m・1924 で 2.3〜2.7m、
    上り(西)が下り(東)より低い。描いたレールの頂点(結合した形)と列車の高さで測る ---- */
 {
-  const REFU = [[1690, 0, 0.15], [1764, 1.1, 0.6], [1837, 2.1, 0.6], [1924, 2.5, 0.4]];
+  // 2026-12-25 利用者の確認「最急勾配は 35‰が正しい」。図の段差(1837 で 2.1m・1924 で 2.3〜2.7m)は、下りの縦断と地上へ出る位置を保つと 35‰と両立しないので、
+  // 勾配を優先する。s 1764 は図の値のまま。その先は「下りより低く、図の値を超えない」範囲(下限 0.9m・上限=図の値)で見る
+  const GRAD = 35, REFU = [[1630, 0, 0.05], [1764, 1.1, 0.3], [1837, 1.5, 0.6], [1924, 1.8, 0.9]];
   // レールの頭の頂点(線路の中心から 0.7535±0.06m)を [s, 高さ] で集め、同じ s は最も高い点(頭の上面)。直線部は頂点が間引かれるので前後から補間する
   const H = { W: new Map(), E: new Map() }, tr = X.TRACKS.filter((q) => /^本線/.test(q.id));
   for (const g of X.scene.children) { if (!/^高架橋 (1414|1654|1894)$/.test(g.name || '')) continue;
     g.traverse((o) => { const A = o.geometry && o.geometry.attributes && o.geometry.attributes.position; if (!A || !A.array || o.isInstancedMesh === true) return; const P = A.array;
-      for (let i = 0; i < P.length; i += 3) { if (P[i + 1] > 1.6 || P[i + 2] > -1600) continue; const q = X.prjXY(P[i], P[i + 2]); if (q.s < 1650 || q.s > 2010) continue;
+      for (let i = 0; i < P.length; i += 3) { if (P[i + 1] > 1.6 || P[i + 2] > -1560) continue; const q = X.prjXY(P[i], P[i + 2]); if (q.s < 1600 || q.s > 2010) continue;
         for (const t of tr) { if (q.s < t.x0 || q.s > t.x1) continue; const z = t.zf(q.s); if (Math.abs(Math.abs(q.off - z) - 0.7535) > 0.06) continue; const M = z < 0 ? H.W : H.E, k = Math.round(q.s * 2), y = P[i + 1] - X.railY(q.s); if (Math.abs(y - 0.06) > 0.03 && (z > 0 || y > 0.1 || y < -4)) continue; M.set(k, Math.max(M.has(k) ? M.get(k) : -99, y + X.railY(q.s))); } } }); }
   const at = (M, s) => { const K = [...M.keys()].sort((a, b) => a - b); for (let i = 1; i < K.length; i++) if (K[i] >= s * 2 && K[i - 1] <= s * 2) return M.get(K[i - 1]) + (M.get(K[i]) - M.get(K[i - 1])) * (s * 2 - K[i - 1]) / (K[i] - K[i - 1]); return NaN; };
   const d = REFU.map((r) => at(H.E, r[0]) - at(H.W, r[0]));
   ok('上下線の段差(描いたレール)', REFU.every((r, k) => Math.abs(d[k] - r[1]) <= r[2]), REFU.map((r) => 's' + r[0] + ' ' + r[1] + '±' + r[2]).join('・') + 'm', d.map((v) => v.toFixed(2)).join('・') + 'm');
+  let gm = 0, ga = 0; for (const M of [H.W, H.E]) for (let s = 1605; s <= 1985; s += 2) { const g = Math.abs(at(M, s + 10) - at(M, s - 5)) / 15 * 1000; if (g > gm) { gm = g; ga = s; } }      // 描いたレールの 15m ごとの勾配(上り・下り)
+  ok('泉岳寺方の最急勾配(描いたレール・上りと下り)', gm > 20 && gm <= GRAD + 0.15, '≤' + GRAD + '‰', gm.toFixed(1) + '‰(s' + ga + ')');
   let e = 0, cl = 9; for (const t of X.trains) { const x0 = t.x; for (const x of [1800, 1860, 1905]) { t.x = x + (t.dir > 0 ? 60 : -60); X.placeTrain(t); for (const c of t.cars) { if (!c.visible) continue; const q = X.prjXY(c.position.x, c.position.z); if (q.s < 1700 || q.s > 1910) continue; e = Math.max(e, Math.abs(c.position.y - (X.railY(q.s) + 0.06 + (t.dir > 0 ? X.UPD(q.s) : 0)))); cl = Math.min(cl, Math.abs(q.off) - 1.39 - X.PULL.hw); } } t.x = x0; X.placeTrain(t); }
   ok('段差の上の列車・土台との離れ', e <= 0.05 && cl >= 0.4, '高さ ±0.05m・引上線の土台から車体まで ≥0.4m', e.toFixed(3) + 'm・' + cl.toFixed(2) + 'm');
 }
