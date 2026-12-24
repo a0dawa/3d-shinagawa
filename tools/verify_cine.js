@@ -21,7 +21,7 @@ const X = require('./stub_three')(path,
   'CINE:CINE, cineOn:()=>cineOn, stepWorld:stepWorld,' +
   'SUN_N:()=>SUN_N, SUN_RT:()=>SUN_RT, SUN_UP:()=>SUN_UP, SUN_F:()=>SUN_F,' +
   'sun:sun, hemi:hemi, scene:scene, camera:camera, cam:cam, renderer:renderer,' +
-  'MAT:MAT, CITY:CITY, STA:STA, frame:frame, railY:railY, mainOff:mainOff,' +
+  'upAt:upAt, MAT:MAT, CITY:CITY, STA:STA, frame:frame, railY:railY, mainOff:mainOff,' +
   'SKY:()=>SKY, SKY_TEX:SKY_TEX, skyDome:skyDome, env:()=>scene.environment,' +
   'sunFollow:sunFollow, SH_MAP:SH_MAP, DOM:DOM, srgb:srgb, zRunDown:zRunDown,' +
   'NIGHT:NIGHT, NIGHT_STAT:NIGHT_STAT, BLD_WIN_U:BLD_WIN_U, PLATS:PLATS, trains:trains, stopPosOf:stopPosOf, CAR_HALF:CAR_HALF,' +
@@ -766,7 +766,7 @@ const TPROP = {};
   for (let s = x0; s < x1; s += 140) {
     C.shotFront(s);
     const c = X.camera.position, L = X.camera.look;
-    const mid = X.frame(s, 0), y = X.railY(s);
+    const mid = X.frame(s, 0), y = X.railY(s) + X.upAt(s, X.zRunDown(s));       // 泉岳寺方は上りの線だけ低い(段差の値は verify_line21 が図と照合)
     N++;
     // 眼高
     const eye = c.y - y;

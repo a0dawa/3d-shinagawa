@@ -120,3 +120,16 @@ s=新馬場の駅の中心からの距離[m](泉岳寺方が +)。縦の読み�
 - 駅ビルの規模:地上10階・地下1階、建築面積 約11,020m²、延床 約49,340m²。高さは二次情報(再開発の記録サイト。建築計画の概要の写し)で
   最高 58.21m または 59.00m、軒高 55.41m または 53.31m と食い違う。開業は 2028〜2030年度(UR 2026.03 の資料)
   https://skyscraper-urban-development-institute.com/blog-entry-5800.html ・ https://www.ur-net.go.jp/produce/case/lrmhph00000025ld-att/UR_shinagawa202603.pdf
+
+## 2026-12-24 追記(2):品川駅街区・西口地区・北品川の駅前広場・上下線の段差
+
+- 国家戦略特区 東京圏 第26回分科会 資料1「品川駅街区地区 都市再生特別地区(素案)の概要」 https://www.chisou.go.jp/tiiki/kokusentoc/tokyoken/tokyotoshisaisei/dai26/siryou1.pdf
+  - p.1 配置図(縮尺つき)と諸元:北街区 28階・約150m/南-a 28階・約150m/南-b 9階・約47m(基準 TP4.9)、敷地 約14,700・17,300・1,500m²
+  - p.2 断面図:低層部の上端 約41〜47m(TP)・ホテル棟の上端 約92m(読み取り ±3m)。中央自由通路の両側に京急の改札。p.8 立体図:2階の改札の配置
+  - p.1・17・19 の外観イメージ:青いガラスの2棟・縦の溝・低層部の壁面緑化・木目の光る箱・南端の船の形
+- 同 第30回分科会 資料1(西口地区) https://www.chisou.go.jp/tiiki/kokusentoc/tokyoken/tokyotoshisaisei/dai30/siryou1.pdf p.1:B-1・D 地区のイメージ(「検討中で変更する場合がある」と注記)
+- トヨタ自動車 2025-05-26(A 地区のイメージ) https://global.toyota/jp/newsroom/corporate/42831939.html
+- 品川区議会 建設委員会資料(平成31年1月)「北品川駅 駅前広場 都市計画案」 https://gikai.city.shinagawa.tokyo.jp/wp-content/themes/shinagawakugikai/pdf/31012119.pdf
+  駅前広場 約2,300m²・取付道路 約140m・幅員 6〜8m。5頁の計画図の縮尺で測った面積は 2,215m²
+- 東京都パンフレット p.4 縦断図(線の座標):下りのレール面 TP s1703 3.1・1768 1.8・1815 0.0・1870 −1.7・1922 −3.5・2005 −5.3/上り s1764 0.7・1837 −2.8・1883 −4.5・1924 −6.3・2003 −9.4。
+  p.5 a-a 断面で車体の高さを物差しにした上下の差は 約2.3m

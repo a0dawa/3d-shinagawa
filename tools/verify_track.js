@@ -10,7 +10,7 @@
 const path = process.argv[2] || 'keikyu_shinagawa_3d.html';
 const X = require('./stub_three')(path,
   'TRACKS:TRACKS,PULL:PULL,TURNOUTS:TURNOUTS,FROGS:FROGS,RAILS:RAILS,BUFFERS:BUFFERS,BEDS:BEDS,STRUCT:STRUCT,' +
-  'scene:scene,MAT:MAT,FAST1_GEO:FAST1_GEO,FAST2_GEO:FAST2_GEO,railY:railY,frame:frame,RAIL_TOP:RAIL_TOP,DOM:DOM,' +
+  'scene:scene,MAT:MAT,FAST1_GEO:FAST1_GEO,FAST2_GEO:FAST2_GEO,railY:railY,upAt:upAt,frame:frame,RAIL_TOP:RAIL_TOP,DOM:DOM,' +
   'SWITCHES:SWITCHES');
 
 /* ---- 検証側が独立に持つ寸法 -------------------------------------------- */
@@ -41,7 +41,7 @@ for (let s = X.DOM.x0 - 20; s <= X.DOM.x1 + 20; s += 1) {
   GRID.get(k).push(TAB.length - 1);
 }
 // 品川版:引上線の地表の部分(中央の2線)は、本線と別の高さ PULL.y
-function railSO(s, off) { const P = X.PULL; return P.tracks.length && s >= P.s0 - 0.05 && s <= P.s1 + 0.6 && Math.abs(off) < 3.6 ? P.y : X.railY(s); }
+function railSO(s, off) { const P = X.PULL; return P.tracks.length && s >= P.s0 - 0.05 && s <= P.s1 + 0.6 && Math.abs(off) < 3.6 ? P.y : X.railY(s) + X.upAt(s, off); }       // upAt=泉岳寺方の上りの線の段差(値は verify_line21 が図と照合)
 function toSO(x, z) {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   let best = null, bd = 1e18;

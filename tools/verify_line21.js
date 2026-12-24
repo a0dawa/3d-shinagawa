@@ -18,7 +18,7 @@ const X = require('./stub_three')(path,
   'WIRES:(typeof WIRES!=="undefined"?WIRES:null),' +
   'POLE_S:(typeof POLE_S!=="undefined"?POLE_S:[]),' +
   'PIERS:(typeof PIERS!=="undefined"?PIERS:[]),' +
-  'XINGS:XINGS,MNT:MNT,PULL:PULL,VIA_THRU:VIA_THRU,TRUSS:TRUSS,prjXY:prjXY,' +
+  'XINGS:XINGS,MNT:MNT,PULL:PULL,VIA_THRU:VIA_THRU,TRUSS:TRUSS,prjXY:prjXY,UPD:UPD,scene:scene,trains:trains,placeTrain:placeTrain,PULL:PULL,CAR_HALF:CAR_HALF,' +
   'WIRE_CAT:WIRE_CAT,WIRE_TRO:WIRE_TRO,BEAM_LOW:BEAM_LOW,POLE_TOP:POLE_TOP,' +
   'VIA_COLS:(typeof VIA_COLS!=="undefined"?VIA_COLS:[]),STRUCT:(typeof STRUCT!=="undefined"?STRUCT:[]),' +
   'ROAD_SKIP:ROAD_SKIP,PS0:PS0,PLATS:PLATS,VIA_CH:VIA_CH,' +
@@ -486,6 +486,23 @@ if (X.TRACKS && X.WIRES) {
       [-1, 1].forEach((sg, k) => { const p = T.at(s, sg), o = X.prjXY(p[0], p[1]).off; if (Math.abs(o - c.offs[k]) > 1.1) bad = 's=' + s + ' 柱 ' + c.offs[k].toFixed(2) + ' 主構 ' + o.toFixed(2); }); }
     ok('鉄橋の橋脚が主構の下', bad === null, '主構から ≤1.1m', bad || '両端');
   }
+}
+
+/* ---- 3c. 泉岳寺方の上下線の段差。基準は東京都パンフレット p.4 縦断図(線の座標)と p.5 a-a 断面:s 1764 で 1.1m・1837 で 2.1m・1924 で 2.3〜2.7m、
+   上り(西)が下り(東)より低い。描いたレールの頂点(結合した形)と列車の高さで測る ---- */
+{
+  const REFU = [[1690, 0, 0.15], [1764, 1.1, 0.6], [1837, 2.1, 0.6], [1924, 2.5, 0.4]];
+  // レールの頭の頂点(線路の中心から 0.7535±0.06m)を [s, 高さ] で集め、同じ s は最も高い点(頭の上面)。直線部は頂点が間引かれるので前後から補間する
+  const H = { W: new Map(), E: new Map() }, tr = X.TRACKS.filter((q) => /^本線/.test(q.id));
+  for (const g of X.scene.children) { if (!/^高架橋 (1414|1654|1894)$/.test(g.name || '')) continue;
+    g.traverse((o) => { const A = o.geometry && o.geometry.attributes && o.geometry.attributes.position; if (!A || !A.array || o.isInstancedMesh === true) return; const P = A.array;
+      for (let i = 0; i < P.length; i += 3) { if (P[i + 1] > 1.6 || P[i + 2] > -1600) continue; const q = X.prjXY(P[i], P[i + 2]); if (q.s < 1650 || q.s > 2010) continue;
+        for (const t of tr) { if (q.s < t.x0 || q.s > t.x1) continue; const z = t.zf(q.s); if (Math.abs(Math.abs(q.off - z) - 0.7535) > 0.06) continue; const M = z < 0 ? H.W : H.E, k = Math.round(q.s * 2), y = P[i + 1] - X.railY(q.s); if (Math.abs(y - 0.06) > 0.03 && (z > 0 || y > 0.1 || y < -4)) continue; M.set(k, Math.max(M.has(k) ? M.get(k) : -99, y + X.railY(q.s))); } } }); }
+  const at = (M, s) => { const K = [...M.keys()].sort((a, b) => a - b); for (let i = 1; i < K.length; i++) if (K[i] >= s * 2 && K[i - 1] <= s * 2) return M.get(K[i - 1]) + (M.get(K[i]) - M.get(K[i - 1])) * (s * 2 - K[i - 1]) / (K[i] - K[i - 1]); return NaN; };
+  const d = REFU.map((r) => at(H.E, r[0]) - at(H.W, r[0]));
+  ok('上下線の段差(描いたレール)', REFU.every((r, k) => Math.abs(d[k] - r[1]) <= r[2]), REFU.map((r) => 's' + r[0] + ' ' + r[1] + '±' + r[2]).join('・') + 'm', d.map((v) => v.toFixed(2)).join('・') + 'm');
+  let e = 0, cl = 9; for (const t of X.trains) { const x0 = t.x; for (const x of [1800, 1860, 1905]) { t.x = x + (t.dir > 0 ? 60 : -60); X.placeTrain(t); for (const c of t.cars) { if (!c.visible) continue; const q = X.prjXY(c.position.x, c.position.z); if (q.s < 1700 || q.s > 1910) continue; e = Math.max(e, Math.abs(c.position.y - (X.railY(q.s) + 0.06 + (t.dir > 0 ? X.UPD(q.s) : 0)))); cl = Math.min(cl, Math.abs(q.off) - 1.39 - X.PULL.hw); } } t.x = x0; X.placeTrain(t); }
+  ok('段差の上の列車・土台との離れ', e <= 0.05 && cl >= 0.4, '高さ ±0.05m・引上線の土台から車体まで ≥0.4m', e.toFixed(3) + 'm・' + cl.toFixed(2) + 'm');
 }
 
 /* ---- 4. 仙川の掘割(利用者指示 2026-10-11:仙川駅は左右の土地より7m 程度低い掘割の中の駅) ----------------

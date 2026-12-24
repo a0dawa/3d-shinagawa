@@ -842,6 +842,20 @@ function railY(s){
   for(let k=0;k<n-1;k++)if(s<=P[k+1][0])return P[k][1]+(s-P[k][0])*(P[k+1][1]-P[k][1])/(P[k+1][0]-P[k][0]);
   return P[n-1][1];
 }
+/* 泉岳寺方の上下線の段差(2026-12-24。東京都パンフレット p.4 縦断図・p.5 a-a 断面):上り(西の線)は下り(東の線)より低く、別々の箱型のトンネルへ入る。
+   図の線の座標から:下りは railY と 0.2m 以内で一致。上りとの差は s 1764 で 1.1m・1837 で 2.1m・1924(a-a 断面の位置)で 2.7m、断面図では約 2.3m。
+   ここでは s 1690 から始めて 1924 で 2.4m とする(上りの勾配は最大 約49‰ になる。図の縦の読み取り ±0.3m と縮尺の誤差を含むので、勾配の値は確かではない)。
+   エンジンは線路を1本の縦断 railY で扱うので、上りの線に付く物(道床・レール・電線・柱・西側の底)だけを、作った後に UPD(s) だけ下げる */
+const UP0=1690, UPT_=[[1705,0],[1764,0.9],[1837,1.8],[1924,2.4],[2100,4.0]],                    // [s, 差](図の値と断面図の値の間。±15m でならす)
+  UPD=s=>{ if(s<=UP0) return 0; let t=0; for(let k=-3;k<=3;k++){ const x=s+k*5, T=UPT_; let v=0; for(let i=1;i<T.length;i++) if(x>T[i-1][0]) v=x>=T[i][0]?T[i][1]:T[i-1][1]+(T[i][1]-T[i-1][1])*(x-T[i-1][0])/(T[i][0]-T[i-1][0]); t+=v; } return -t/7; };
+const upThr=s=>s<1917?-4.55:-0.25;                       // これより西(−)が上りの側(引上線の土台がある間は土台の西の面)
+const upAt=(s,off)=>off<upThr(s)?UPD(s):0;
+// ワールドの点 → 下げる量。壁の上・フェンス(線路から離れた所で地面に近い高さ)は動かさない
+let UPT=null;
+function upWarp(x,y,z){ if(!UPT){ UPT={z0:0,P:[]}; for(let s=UP0-4;s<=DOM.x1+8;s+=1){ const f=frame(s,0); UPT.P.push([f.x,f.z,s,Math.cos(f.a),Math.sin(f.a)]); } }
+  const P=UPT.P, n=P.length, dir=P[n-1][1]>P[0][1]?1:-1; if((z-P[0][1])*dir<-6||(z-P[n-1][1])*dir>8) return 0; let a=0,b=n-1; while(b-a>1){ const m=(a+b)>>1; if((P[m][1]-z)*dir<=0) a=m; else b=m; }
+  const p=P[a], u=(x-p[0])*p[3]+(z-p[1])*p[4], off=-(x-p[0])*p[4]+(z-p[1])*p[3], s=p[2]+u; if(s<=UP0||off>=upThr(s)) return 0;
+  return off<-(cutHalf(s,-1)-0.75)&&y>railY(s)+0.85&&y>-1.9?0:UPD(s); }
 // 地上到達点(道床 0.8m)= 高架・擁壁の北端。これより北が掘割(5c章)。品川駅の北の下り勾配の上で決まる
 const DECK_END=Math.round((function(){let a=STA_SG.x,b=DOM.x1;for(let k=0;k<50;k++){const m=(a+b)/2;if(railY(m)>0.8)a=m;else b=m;}return (a+b)/2;})());
 // 地表の高さ。掘割(DECK_END より北)では底=道床の 0.8m 下
@@ -858,7 +872,7 @@ const RAIL_TOP=0.06;                     // 道床(railY)からレール頭頂�
 /* 2026-12-23 ホームの幅を資料(「ホーム幅員 約5m〜12m」・c-c 断面・b-b 断面)に合わせて変える:両端で 5m・中ほどで 10.6m。b-b 断面(ホームの北の端から 34m 北)では
    本線 ±7.35・引上線 ±3.35。c-c 断面の 12m(本線 ±17.3)にすると、いまの JR の山手線(東へ 18.5〜20m)に近づきすぎるので、JR との間隔 3.9m を取れる ±15.7 にとどめた。
    OFF・IN=[s, 線路の中心]の折れ線(本線・内側の線)を ±20m の移動平均で丸める(曲がり始めの半径が 390m 以上になる) */
-const LOOP={s0:1218, W:20, OFF:[[1238,2],[1335,12.0],[1405,15.7],[1480,15.7],[1580,7.35],[1800,7.35],[2000,2]], IN:[[1520,2],[1575,3.35],[1625,3.35],[1656,2]]};
+const LOOP={s0:1218, W:20, OFF:[[1238,2],[1335,12.0],[1405,15.7],[1480,15.7],[1580,7.35],[1925,7.35],[2065,2.6]], IN:[[1520,2],[1575,3.35],[1625,3.35],[1656,2]]};
 LOOP.mk=(P,W)=>{ const a=P[0][0]-W-1, n=Math.ceil((P[P.length-1][0]+W+1-a)*2)+1, T=new Float64Array(n);      // 0.5m ごとの表
   const f=s=>{ if(s<=P[0][0]) return P[0][1]; for(let i=1;i<P.length;i++) if(s<=P[i][0]) return P[i-1][1]+(P[i][1]-P[i-1][1])*(s-P[i-1][0])/(P[i][0]-P[i-1][0]); return P[P.length-1][1]; };
   for(let i=0;i<n;i++){ let t=0; for(let k=-40;k<=40;k++) t+=f(a+i/2+W*k/40)*(Math.abs(k)===40?0.5:1); T[i]=t/80; }
@@ -1470,7 +1484,8 @@ for(const k of Object.keys(CATN.NEAR)) CATN.L[k]=[];
 function catnPut(k,o,X,Y,lx,r){
   lx=lx||1; r=r||1;
   const Z=[X[1]*Y[2]-X[2]*Y[1],X[2]*Y[0]-X[0]*Y[2],X[0]*Y[1]-X[1]*Y[0]];
-  CATN.L[k].push([X[0]*lx,Y[0]*r,Z[0]*r,o[0], X[1]*lx,Y[1]*r,Z[1]*r,o[1], X[2]*lx,Y[2]*r,Z[2]*r,o[2]]);
+  const oy=o[1]+upWarp(o[0],o[1],o[2]);                  // 上りの線の段差
+  CATN.L[k].push([X[0]*lx,Y[0]*r,Z[0]*r,o[0], X[1]*lx,Y[1]*r,Z[1]*r,oy, X[2]*lx,Y[2]*r,Z[2]*r,o[2]]);
 }
 // 2点 p0→p1 に沿って置く(局所の x が 0〜len の形を p0 から。fit なら長さを合わせる)
 function catnAlong(k,p0,p1,len,fit,r){
@@ -3189,7 +3204,7 @@ const MAT_FENCE=M(0xffffff,{vertexColors:true,transparent:true,opacity:0.32,side
     // 底(擁壁の内面の間)。両側に側溝(濃い帯)
     if(sg>0) viaEach(DECK_END,CUT_END,function(C,a,b){
       C.mg.loft(VD,a,b,s=>{const f=floorY(s), n=cutHalf(s,1)-T, so=-(cutHalf(s,-1)-T);
-        return [[so,f],[so+0.45,f],[n-0.45,f],[n,f]];},{side:-1,cols:[0x6c7074,0x8d9195,0x6c7074],tag:'掘割の底'});
+        const m=upThr(s); return [[so,f],[so+0.45,f],[m-0.02,f],[m+0.02,f],[n-0.45,f],[n,f]];},{side:-1,tol:0.01,step:2,cols:[0x6c7074,0x8d9195,0x8d9195,0x8d9195,0x6c7074],tag:'掘割の底'});   // 中ほどの2点の間=上り側が下がる段
     });
   }
   // 西端の妻壁(覆いの下。暗い)
@@ -3235,7 +3250,7 @@ function viaFlush(){
         const bx={x0:1e9,x1:-1e9,y0:1e9,y1:-1e9,z0:1e9,z1:-1e9};
         part.forEach(function(t,i){
           const f=frame(t[0],t[1]), long=t.length>4; e.set(0,-(f.a+(long?t[4]:t[3])),0); q.setFromEuler(e);
-          v.set(f.x,t[2]+TRK.TIE_Y,f.z); sc.set(1,1,long?t[3]:1); m4.compose(v,q,sc); im.setMatrixAt(i,m4);
+          v.set(f.x,t[2]+TRK.TIE_Y+upAt(t[0],t[1]),f.z); sc.set(1,1,long?t[3]:1); m4.compose(v,q,sc); im.setMatrixAt(i,m4);
           bx.x0=Math.min(bx.x0,f.x-2);bx.x1=Math.max(bx.x1,f.x+2);bx.y0=Math.min(bx.y0,v.y);bx.y1=Math.max(bx.y1,v.y);bx.z0=Math.min(bx.z0,f.z-2);bx.z1=Math.max(bx.z1,f.z+2);
         });
         im.instanceMatrix.needsUpdate=true;
@@ -3248,6 +3263,9 @@ function viaFlush(){
     if(C.wl.length) g.add(new THREE.LineSegments(wireGeo(C.wl),wireMat));
     if(C.wd.length) d.add(new THREE.LineSegments(wireGeo(C.wd),wireMat));
     g.add(d); scene.add(g);
+    if(C.s1>UP0) g.traverse(o=>{                          // 上りの線の段差(UPD)
+if(o.isInstancedMesh===true) return;               // まくらぎ・締結装置は置くときに upAt で下げてある
+      const G=o.geometry, A=G&&G.attributes&&G.attributes.position; if(!A||!A.array) return; const P=A.array; for(let i=0;i<P.length;i+=3){ const w=upWarp(P[i],P[i+1],P[i+2]); if(w) P[i+1]+=w; } A.needsUpdate=true; if(G.computeBoundingSphere) G.computeBoundingSphere(); });
     g.name='高架橋 '+C.s0.toFixed(0); d.name='高架橋の細部 '+C.s0.toFixed(0);
     lodAdd(d,bb,VIA.LOD);
   }
@@ -3653,7 +3671,7 @@ function buildTrack(){
 const PULL={tracks:[],s0:0,s1:0,hw:4.5,top:0.30,poles:[]};
 function buildPull(){
   const s0=KQ_PULL.end, s1=KQ_PULL.top, yL=railY(STA_SG.x), HW=PULL.hw; PULL.s0=s0; PULL.s1=s1; PULL.y=yL;
-  viaEach(s0-4,s1+4,(C,a,b)=>C.mg.col(0xb7b6b0).loft(VD,a,b,s=>{const g=floorY(s)-0.1; return [[-HW,g],[-HW,PULL.top],[HW,PULL.top],[HW,g]];},{side:-1,caps:true,tag:'引上線の土台'}));
+  viaEach(s0-4,s1+4,(C,a,b)=>C.mg.col(0xb7b6b0).loft(VD,a,b,s=>{const g=floorY(s)-0.1; return [[-HW,g+UPD(s)],[-HW,PULL.top],[HW,PULL.top],[HW,g]];},{side:-1,caps:true,tag:'引上線の土台'}));
   viaEach(s0-4,s1+4,(C,a,b)=>{ for(const sg of[-1,1]) for(const [h0,h1] of[[0.55,0.60],[1.05,1.12]]) C.md.col(0x8b9298).loft(VD,a,b,s=>[[sg*(HW-0.12)-0.03,PULL.top+h0],[sg*(HW-0.12)-0.03,PULL.top+h1],[sg*(HW-0.12)+0.03,PULL.top+h1],[sg*(HW-0.12)+0.03,PULL.top+h0]],{side:-1,closed:true}); });   // 手すり
   for(let s=s0-3;s<=s1+3;s+=2) for(const sg of[-1,1]) chunkAt(s).md.col(0x8b9298).box(VD,s,sg*(HW-0.12),PULL.top,PULL.top+1.12,0.06,0.06);
   RAIL_LIFT=s=>yL;
@@ -9570,7 +9588,7 @@ function headPoolDraw(){
     const [s0,dir,zf]=runs[i];
     for(let k=0;k<H.R;k++){
       const s=s0+dir*k*5.5, b=(i*H.R+k)*2; if(s<DOM.x0||s>DOM.x1) continue;
-      const o=zf(s), y=railY(s)+RAIL_TOP+0.012, a=frame(s,o-1.8), c=frame(s,o+1.8);
+      const o=zf(s), y=railY(s)+upAt(s,o)+RAIL_TOP+0.012, a=frame(s,o-1.8), c=frame(s,o+1.8);
       H.P.set([a.x,y,a.z,c.x,y,c.z],b*3);
     }
   }
@@ -9926,7 +9944,7 @@ function seatCar(c,s,zf,dir){
   if(c.userData) c.userData.s=s;              // 夜の駅の照明(carLit)が位置を見る
   const sA=s-CAR_HALF, sB=s+CAR_HALF;
   const pA=frame(sA,zf(sA)), pB=frame(sB,zf(sB));
-  const yA=railY(sA)+RAIL_TOP, yB=railY(sB)+RAIL_TOP;    // 車体の原点=レール頭頂面(v4 の z=0)
+  const yA=railY(sA)+upAt(sA,zf(sA))+RAIL_TOP, yB=railY(sB)+upAt(sB,zf(sB))+RAIL_TOP;    // 車体の原点=レール頭頂面(v4 の z=0)
   _F.set(pB.x-pA.x, yB-yA, pB.z-pA.z);
   if(dir<0)_F.multiplyScalar(-1);                      // 上り列車は先頭部を進行方向へ
   _F.normalize();
@@ -11507,6 +11525,7 @@ const RIDE_T={dir:1, kind:'快特'};
 const rideLocal=()=>rideKind==='普通';
 const rideOff=x=>rideLocal()?runOff(x):mainOff(x);       // 自列車が走る線の振れ(北が+。下りなので位置は −rideOff)
 const rideZf=x=>-rideOff(x);
+const rideY=s=>railY(s)+upAt(s,rideZf(s));                                       // 自列車(上り=西の線)のレール面
 function setRideKind(k){ rideKind=(k==='普通')?'普通':'快特'; RIDE_T.kind=rideKind; }
 const rideStops=st=>stopsAt(RIDE_T,st);                   // 自列車の停車駅(特急は通過駅を除く)
 function rideInLoop(){                                     // 各停の自列車が待避線・停車線に全体で入っているか(優等列車に追い越される)
@@ -11976,16 +11995,16 @@ function loop(now){
     // 曲線でも画面中央が線路の正面を向く。
     const p=frame(rideS,rideZf(rideS));            // 自列車の線(特急=本線・八幡山は外側の通過線/各停=待避線・停車線)
     const pa=frame(rideS-6,rideZf(rideS-6)), pb=frame(rideS+6,rideZf(rideS+6));   // 振り分けのS字でも線路の向きを見る
-    let tx=pb.x-pa.x, tz=pb.z-pa.z, ty=railY(rideS+6)-railY(rideS-6);
+    let tx=pb.x-pa.x, tz=pb.z-pa.z, ty=rideY(rideS+6)-rideY(rideS-6);
     const tl=Math.hypot(tx,ty,tz)||1; tx/=tl; ty/=tl; tz/=tl;
     const EYE=3.2;                                   // 運転士の目線(レール面から)
     camera.up.set(0,1,0);
-    camera.position.set(p.x, railY(rideS)+EYE, p.z);
+    camera.position.set(p.x, rideY(rideS)+EYE, p.z);
     // 進行方向を基準に、ドラッグ量(rideYaw/ridePitch)だけ首を振る
     const base=Math.atan2(tz,tx), a2=base+rideYaw;
     const cp=Math.cos(ridePitch);
     const dx=Math.cos(a2)*cp, dz=Math.sin(a2)*cp, dy=ty*cp+Math.sin(ridePitch);
-    camera.lookAt(p.x+dx*200, railY(rideS)+EYE+dy*200, p.z+dz*200);
+    camera.lookAt(p.x+dx*200, rideY(rideS)+EYE+dy*200, p.z+dz*200);
     cam.tx=p.x;cam.tz=p.z;
   }else if(chaseOn){   // 注視点=列車固定、視点=球面(CH)上をユーザー操作可
     const t=trains[chaseIdx],zf=trainZf(t);
@@ -12604,7 +12623,8 @@ const CINE=(function(){
   // 前面展望:下り線の運転台から
   function shotFront(s){
     const off=zDown(s), p=frame(s,off), t=tangent(s,6), EYE=3.3;
-    aimAt(p.x, railY(s)+EYE, p.z, p.x+t.x*200, railY(s)+EYE+t.y*200, p.z+t.z*200);
+    const y=railY(s)+upAt(s,off)+EYE, gy=t.y+(upAt(s+6,off)-upAt(s-6,off))/12;      // 上りの線の段差
+    aimAt(p.x, y, p.z, p.x+t.x*200, y+gy*200, p.z+t.z*200);
   }
   // 俯瞰展望:進行方向の左斜め後ろから、少し先を見る
   function shotAerial(s,u){
