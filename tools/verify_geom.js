@@ -20,7 +20,8 @@ const X = require('./stub_three')(path,
 
 /* ---- 検証側が独立に持つ基準値 ---- */
 const REF = {
-  R_MIN: 140,          // 最小曲線半径[m](推定の線形の下限。普通鉄道構造規則の本線の下限 160m より緩い既存区間を含むため 140m)
+  R_MIN: 169,          // 最小曲線半径(線路中心)[m]。2026-12-25 利用者の確認「最も急なカーブは半径170mとなる見込み」(以前は推定の線形の下限 140m)
+  R_TIGHT: 170, R_TOL: 1, R_AT: [880, 1030],   // 最も急な線路(上り・下りの各線)の半径[m]と許す差、それがある範囲(八ツ山)の s
   G_MAX: 0.035,        // 最急勾配(35‰)
   G_PLAT: 0.005,       // ホームの中の勾配(5‰)
   // 北品川の保守線と保守用斜路(東京都のパンフレット 000051458 p.4 の平面図・縦断図、p.6 の d-d 断面からの読み取り)
@@ -59,6 +60,16 @@ function ok(name, cond, expect, got) { if (!cond) ng++; rows.push([name, expect,
     if (R < rmin) { rmin = R; at = s; }
   }
   ok('最小曲線半径(線路中心)', rmin >= REF.R_MIN, '≥' + REF.R_MIN + 'm', rmin.toFixed(0) + 'm(s=' + at + ')');
+  // 上り・下りの線路ごと(線路の中心からの振れ zf を含む実際の線路の形)の最小半径。同じ ±10m の3点の円
+  let tm = Infinity, ts = null, tid = '';
+  for (const t of X.TRACKS) { if (!/^本線/.test(t.id)) continue;
+    for (let s = Math.max(t.x0, X.DOM.x0) + 10; s <= Math.min(t.x1, X.DOM.x1) - 10; s += 1) {
+      const a = X.frame(s - 10, t.zf(s - 10)), b = X.frame(s, t.zf(s)), c = X.frame(s + 10, t.zf(s + 10));
+      const cr = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)); if (cr < 1e-9) continue;
+      const R = Math.hypot(b.x - a.x, b.z - a.z) * Math.hypot(c.x - b.x, c.z - b.z) * Math.hypot(a.x - c.x, a.z - c.z) / (2 * cr);
+      if (R < tm) { tm = R; ts = s; tid = t.id; } } }
+  ok('最も急なカーブ(線路ごと・八ツ山)', Math.abs(tm - REF.R_TIGHT) <= REF.R_TOL && ts >= REF.R_AT[0] && ts <= REF.R_AT[1],
+    REF.R_TIGHT + '±' + REF.R_TOL + 'm・s' + REF.R_AT.join('〜'), tm.toFixed(1) + 'm(s=' + ts + ' ' + tid + ')');
 }
 
 /* ---- 2. 勾配 ---- */
