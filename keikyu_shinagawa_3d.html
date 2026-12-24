@@ -5796,7 +5796,8 @@ const BLD_WIN=[ // [窓の間隔, 窓の幅, 既定の階高, 窓の下端, 窓�
 const FS_G0=[0.45,0.45,0.45,0.15,0.15,0.45,0.10,0.15];   // 外装ごとの1階の床の高さ(基礎)[m]
 const FH_RANGE=[[2.3,3.4],[2.3,3.4],[2.8,4.8],[3.0,6.0]];  // 窓の種類ごとの階高の範囲[m](階数から求めた値をこの中に収める)
 const FS_NAME=['サイディング','モルタル','ALC','RC','タイル','板張り','金属','カーテンウォール'];
-const BLD_WIN_U={uWinNight:{value:0}, uSkyH:{value:new THREE.Color(0.6,0.7,0.8)}, uSkyZ:{value:new THREE.Color(0.35,0.5,0.75)}, uAttD:{value:150}, uBwDbg:{value:0}};   // uBwDbg=検証用(⑰:外装の区分を色で出す)
+const BLD_WIN_U={uCam:{value:camera.position},   // カメラの位置。three r128 は Lambert の材質に cameraPosition を渡さない(値が 0 のまま=原点からの距離になっていた。2026-12-24)
+  uWinNight:{value:0}, uSkyH:{value:new THREE.Color(0.6,0.7,0.8)}, uSkyZ:{value:new THREE.Color(0.35,0.5,0.75)}, uAttD:{value:150}, uBwDbg:{value:0}};   // uBwDbg=検証用(⑰:外装の区分を色で出す)
 const ATT_NEAR=150;                         // 付属物を立体で描く距離[m](升の外接球の縁から)。それより遠くはバルコニーの手すりを塗る
 const ATT_CELL=100;                         // 付属物の升[m]。まとまり(240m×幅940m・外接球の半径 約500m)の単位で近さを見ると、近くのまとまりの付属物を全部描いてしまう
 /* 付属物の記録(detail の C.attS)。形そのものは持たず、1つ 19個の数で残し、近づいたときだけ形にする(makeAtt。数十万個の箱の頂点を
@@ -5907,15 +5908,15 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
   const g0s=FS_G0.map((g,i)=>(i?'else ':'')+(i<FS_G0.length-1?'if(fs<'+(i+0.5)+')':'')+'g='+g.toFixed(3)+';').join(' ');
   mat.onBeforeCompile=function(sh){
     Object.assign(sh.uniforms,BLD_WIN_U); if(!photo) Object.assign(sh.uniforms,ORTHO_U);
-    sh.vertexShader='attribute vec4 aBld; attribute vec4 aWal; attribute vec4 iBld; varying vec4 vBld; varying vec4 vWal; varying vec3 vBW; varying vec3 vBN;\n'+
+    sh.vertexShader=(photo?'attribute vec3 aTone; varying vec3 vTone;\n':'')+'attribute vec4 aBld; attribute vec4 aWal; attribute vec4 iBld; varying vec4 vBld; varying vec4 vWal; varying vec3 vBW; varying vec3 vBN;\n'+
       sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n { vec4 w=vec4(transformed,1.); vec3 n=objectNormal;\n'+
       '#ifdef USE_INSTANCING\n w=instanceMatrix*w; n=mat3(instanceMatrix)*n; vBld=vec4(iBld.x,(modelMatrix*instanceMatrix*vec4(0.,.5,0.,1.)).y,iBld.y,(modelMatrix*instanceMatrix*vec4(0.,-.5,0.,1.)).y);\n'+
       // 箱:壁に沿う位置と長さは箱の局所座標から。バルコニーは共同住宅(ALC・RC・タイル)の南向きの 5m 以上の壁
       '  float lw=length(instanceMatrix[0].xyz), ld=length(instanceMatrix[2].xyz), ax=step(.5,abs(objectNormal.x)), wl=mix(lw,ld,ax);\n'+
       '  vec3 wn=normalize(mat3(modelMatrix)*n); float iwt=mod(iBld.x,4.), ifs=floor(iBld.x/4.);\n'+
       '  vWal=vec4(mix((position.x+.5)*lw,(position.z+.5)*ld,ax),wl,iBld.z,iBld.w+((abs(iwt-1.)<.5&&ifs>1.5&&ifs<4.5&&wn.z>.35&&wl>=5.)?8.:0.));\n'+
-      '#else\n vBld=aBld; vWal=aWal;\n#endif\n w=modelMatrix*w; vBW=w.xyz; vBN=normalize(mat3(modelMatrix)*n); }');
-    sh.fragmentShader=(photo?'':ORTHO_FS)+'uniform float uWinNight; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform float uAttD; uniform float uBwDbg; varying vec4 vBld; varying vec4 vWal; varying vec3 vBW; varying vec3 vBN;\n'+
+      '#else\n vBld=aBld; vWal=aWal;\n#endif\n'+(photo?' vTone=aTone;\n':'')+' w=modelMatrix*w; vBW=w.xyz; vBN=normalize(mat3(modelMatrix)*n); }');
+    sh.fragmentShader=(photo?'varying vec3 vTone;\n':ORTHO_FS)+'uniform float uWinNight; uniform vec3 uCam; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform float uAttD; uniform float uBwDbg; varying vec4 vBld; varying vec4 vWal; varying vec3 vBW; varying vec3 vBN;\n'+
       'float bp(float x){ return mod((34.*x+1.)*x,289.); }\n'+
       'float bh(float n,float s){ n=floor(n+.5); return bp(bp(bp(mod(n,289.))+mod(floor(n/289.),289.))+s)/289.; }\n'+
       'float bfl(float f,float k){ return mod(floor(f/k+.001),2.); }\n'+
@@ -5975,16 +5976,19 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
       (photo?'#if defined(USE_MAP)&&__VERSION__>=300\n { vec2 px=fwidth(vUv)*vec2(textureSize(map,0)); float mg=max(max(px.x,px.y),.02), sh=1.-smoothstep(.25,1.1,mg);\n'+
         '  if(sh>0.){ vec3 lo=mapTexelToLinear(texture2D(map,vUv,3.2-log2(mg))).rgb*diffuse, d=diffuseColor.rgb-lo; diffuseColor.rgb=clamp(lo+d*(1.+1.5*sh),diffuseColor.rgb*.35,min(diffuseColor.rgb*1.7,vec3(.9))); } }\n#endif\n':'')+
       (photo?'':' diffuseColor.rgb=orthoMix(diffuseColor.rgb,vBW,smoothstep(.5,.7,vBN.y),0.);\n')+   // 屋根(上向きの面)に航空写真
+      /* 写真の壁に近づいたとき(2026-12-24):写真は1画素 約25cm なので、約80m から近づくにつれて描画の外装(壁の色は写真から取った色 vTone)へ
+         なめらかに替える。nb=1 で外装だけ */
+      (photo?' vec3 phC=diffuseColor.rgb; float nb=(vBld.x>-.5&&abs(vBN.y)<.5)?1.-smoothstep(26.,62.,length(vBW-uCam)):0.; if(nb>0.) diffuseColor.rgb=vTone;\n':'')+
       ' if(vBld.x>-.5&&abs(vBN.y)<.5){\n'+
       // 番号は整数に丸めてから使う(補間された属性はわずかに揺れ、大きな数の sin の乱数が画素ごとに変わって砂目になった)
       '  float code=floor(vBld.x+.5), wt=mod(code,4.), fs=floor(code/4.), H=vBld.y-vBld.w, yr=vBW.y-vBld.w, u=vWal.x, L=max(vWal.y,.01), fh=max(vWal.z,2.), seed=floor(vBld.z+.5), wfl=floor(vWal.w+.5);\n'+
-      '  vec2 tw=normalize(vec2(-vBN.z,vBN.x)); float nz=normalize(vBN.xz).y, dist=length(vBW-cameraPosition);\n'+
+      '  vec2 tw=normalize(vec2(-vBN.z,vBN.x)); float nz=normalize(vBN.xz).y, dist=length(vBW-uCam);\n'+
       '  bwFacade(wt,fs,u,L,yr,H,fh,wfl,seed,tw,nz,step(uAttD,dist),bwK,bwCell,bwLp);\n'+
       '  bwWin=(bwK>.5&&bwK<1.5)?1.:0.;\n'+
       '  float wid=mod(seed,97.)*3.+floor(tw.x*3.+.37)*7.+floor(tw.y*3.+.37)*13.;\n'+
       '  vec3 sp[6]; sp[0]=vec3(.55,.04,.04); sp[1]=vec3(.03,.13,.45); sp[2]=vec3(.04,.30,.12); sp[3]=vec3(.70,.50,.04); sp[4]=vec3(.75,.75,.72); sp[5]=vec3(.75,.25,.04);\n'+
       '  float si=floor(bh(wid,20.)*5.99); bwSign=si<.5?sp[0]:(si<1.5?sp[1]:(si<2.5?sp[2]:(si<3.5?sp[3]:(si<4.5?sp[4]:sp[5]))));\n'+
-      (photo?'':
+      ((photo?' if(nb>0.){\n':'')+
       '  vec3 wc=diffuseColor.rgb; bool cw=fs>6.5&&wt>1.5&&wt<2.5; if(cw) wc=mix(wc,vec3(.34,.36,.38),.6); float g0=bwG0(fs), nf=1.-smoothstep(35.,130.,dist), pm=1.;\n'+
       // 壁の外装の模様(近いほどはっきり)
       '  if(fs<.5){ float l=fract(yr/.455); pm=mix(1.,l<.035?.84:(l<.07?1.03:1.),nf); if(fract(u/3.03)<.008) pm*=mix(1.,.9,nf); }\n'+
@@ -6014,10 +6018,11 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
       /* ガラス張り(カーテンウォール)の作り込み(2026-12-24。推定):階ごとの不透明な腰の帯(スパンドレル=床と天井裏を隠すパネル)、
          中の縦の方立と横桟、建物ごとのガラスの色味(青灰・緑灰・無彩・ブロンズ) */
       '    if(cw){ float ts=bh(seed,51.), n1=1.-smoothstep(150.,520.,dist), n2=1.-smoothstep(45.,170.,dist);\n'+
-      '     vec3 tn=ts<.4?vec3(.88,1.,1.12):(ts<.65?vec3(.9,1.08,1.):(ts<.88?vec3(1.):vec3(1.2,1.02,.84))); g*=tn;\n'+
+      '     vec3 tn=ts<.4?vec3(.82,1.02,1.28):(ts<.65?vec3(.9,1.08,1.):(ts<.88?vec3(1.):vec3(1.2,1.02,.84))); g*=tn;\n'+
       '     if(bwLp.y>.74){ g=mix(g,(ts<.5?vec3(.13,.15,.165):vec3(.20,.21,.215))*tn,n1); bwGl=mix(1.,.45,n1); }\n'+
       '     else g*=1.-.10*n1;\n'+
-      '     float ml=max(1.-step(.010,abs(bwLp.x-.5)),max(1.-step(.012,abs(bwLp.y-.74)),1.-step(.007,abs(bwLp.y-.27)))); g=mix(g,vec3(.30,.31,.32),ml*n2); bwGl*=1.-ml*n2; }\n'+
+      '     float fx=max(fwidth(u)/3.,.0005), fy=max(fwidth(yr)/fh,.0005);   // 桟は画素の幅で平均(1画素より細いと点線に見えるため)\n'+
+      '     float ml=max(clamp((.010-abs(bwLp.x-.5))/fx+.5,0.,1.)*min(1.,.020/fx),max(clamp((.012-abs(bwLp.y-.74))/fy+.5,0.,1.)*min(1.,.024/fy),clamp((.007-abs(bwLp.y-.27))/fy+.5,0.,1.)*min(1.,.014/fy))); g=mix(g,vec3(.30,.31,.32),ml*n2); bwGl*=1.-ml*n2; }\n'+
       '    col=g; }\n'+
       '   else if(bwK<2.5) col=fcol;\n'+
       '   else if(bwK<3.5) col=dcol*((bwLp.x>.82&&abs(bwLp.y-.48)<.03)?2.5:1.);\n'+                           // 扉と取っ手
@@ -6036,10 +6041,10 @@ function bldWinPatch(mat,photo){                     // photo=写真の面(昼�
       '    if(nW+nF+nG>3.5){ vec3 gc=bwK>.5&&bwK<1.5?col:vec3(.06,.075,.085); col=(wc*pm*tint*nW+fcol*nF+gc*nG)*.25; bwGl=nG*.25; } } }\n#endif\n'+
       // 窓が画素より細かくなる遠くでは、壁と窓を平均した色へ(品川版 2026-12-22。ちらつきと砂目を抑える)
       '#if __VERSION__>=300||defined(GL_OES_standard_derivatives)\n  if(wt<2.5){ float px=max(fwidth(u),fwidth(yr)), fa=smoothstep(.45,1.9,px)*.85; col=mix(col,mix(wc*pm*tint,vec3(.09,.10,.105),fs>6.5?.72:(wt>1.5?.46:.24)),fa); bwGl*=1.-fa*.6; }\n#endif\n'+
-      '  diffuseColor.rgb=col*mix(ao,1.,bwGl*.5);\n')+
+      '  diffuseColor.rgb=col*mix(ao,1.,bwGl*.5);\n'+(photo?'  diffuseColor.rgb=mix(phC,diffuseColor.rgb,nb); bwGl*=nb; }\n':''))+
       ' }\n')
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n'+
-      (photo?'':' if(bwGl>0.){ vec3 V=normalize(vBW-cameraPosition), Nn=normalize(vBN), R=reflect(V,Nn); float F=.05+.55*pow(1.-clamp(abs(dot(V,Nn)),0.,1.),3.);\n'+
+      (' if(bwGl>0.){ vec3 V=normalize(vBW-uCam), Nn=normalize(vBN), R=reflect(V,Nn); float F=.05+.55*pow(1.-clamp(abs(dot(V,Nn)),0.,1.),3.);\n'+
       /* 映り込み:パネルごとにガラスの傾きをわずかに変え、地平線の近くには向かいの街並みの影(方位ごとに高さの違う暗い帯)を映す(模式) */
       '   float pc=bwCell.x+307.*bwCell.y; R=normalize(R+.035*vec3(bh(pc,52.)-.5,bh(pc,53.)-.5,bh(pc,54.)-.5));\n'+
       '   float az=atan(R.z,R.x)*9., sk=mix(bh(floor(az)+40.,55.),bh(floor(az*2.7)+90.,56.),.5)*.34, cty=1.-smoothstep(sk-.02,sk+.02,R.y);\n'+
@@ -6072,12 +6077,24 @@ function attDrop(C){                        // まとまり C の付属物の形
    外装の色・窓・低層部の高さは推定。完成の時期は地区ごとに違う(2028〜2036年度)が、まとめて切り替える。
    ON のとき:計画の建物を出し、敷地の中の今の建物(old)を隠す。既定は OFF(駅の中が見えるように) */
 const PLAN={on:false,grp:null,old:0,b:[],SITES:{"A":{"site":[[-558.9,-1531.4],[-508.3,-1551.5],[-473.0,-1528.6],[-401.2,-1510.6],[-401.6,-1389.3],[-412.8,-1386.3],[-582.0,-1417.7],[-573.2,-1480.9]],"tp":5.0,"b":[{"P":[[-517.0,-1498.4],[-447.8,-1491.6],[-435.2,-1484.5],[-422.8,-1418.7],[-428.9,-1405.6],[-443.0,-1403.6],[-551.7,-1421.7],[-556.7,-1432.8],[-555.2,-1445.4],[-526.2,-1491.9]],"h":155,"st":29},{"P":[[-499.3,-1510.0],[-442.7,-1500.7],[-435.1,-1495.6],[-411.7,-1409.6],[-415.2,-1399.5],[-425.4,-1397.0],[-560.8,-1421.2],[-561.8,-1434.3],[-523.6,-1498.4],[-500.9,-1494.8]],"h":27,"st":5}]},"B-1":{"site":[[-814.1,-1585.4],[-738.3,-1574.5],[-649.8,-1561.0],[-614.7,-1491.1],[-621.0,-1420.4],[-809.5,-1448.3],[-817.0,-1471.6]],"tp":20.0,"b":[{"P":[[-738.3,-1564.9],[-665.0,-1554.5],[-662.5,-1546.9],[-669.2,-1507.5],[-675.3,-1507.5],[-743.5,-1519.4],[-744.5,-1525.5]],"h":140,"st":31},{"P":[[-694.6,-1489.9],[-637.5,-1481.1],[-631.9,-1475.0],[-637.6,-1438.1],[-699.3,-1446.9]],"h":140,"st":31},{"P":[[-802.5,-1577.8],[-740.8,-1572.5],[-738.3,-1564.9],[-744.5,-1519.4],[-675.3,-1507.5],[-675.3,-1493.9],[-729.9,-1494.1],[-736.1,-1460.2],[-758.9,-1461.3],[-761.4,-1456.3],[-796.8,-1464.0],[-804.4,-1471.6]],"h":22,"st":4}]},"C-1":{"site":[[-473.3,-1718.2],[-383.8,-1715.4],[-376.3,-1702.7],[-386.7,-1626.9],[-394.6,-1528.3],[-419.8,-1530.9],[-472.8,-1581.7],[-494.9,-1617.2],[-472.5,-1672.7]],"tp":5.1,"b":[{"P":[[-442.2,-1650.9],[-427.0,-1647.3],[-399.5,-1578.9],[-402.1,-1551.1],[-412.2,-1545.1],[-435.0,-1546.2],[-451.6,-1563.9],[-478.7,-1619.6],[-478.6,-1637.3],[-465.0,-1643.9]],"h":155,"st":30},{"P":[[-454.7,-1704.0],[-427.9,-1703.9],[-429.5,-1657.4],[-438.1,-1651.9],[-454.8,-1653.4]],"h":24,"st":5},{"P":[[-417.9,-1658.4],[-393.1,-1658.3],[-394.2,-1625.4],[-418.0,-1627.0]],"h":24,"st":5},{"P":[[-414.5,-1620.9],[-395.8,-1620.9],[-398.9,-1581.4],[-401.0,-1584.0]],"h":12,"st":3}]},"D":{"site":[[-800.6,-1742.8],[-728.4,-1738.0],[-732.1,-1685.5],[-809.4,-1690.3]],"tp":30.0,"b":[{"P":[[-785.8,-1730.4],[-747.9,-1727.7],[-744.3,-1721.7],[-746.4,-1697.4],[-755.6,-1693.9],[-788.4,-1699.1],[-789.8,-1721.8]],"h":135,"st":34}]}},
-  // 駅街区:[名前, s の範囲, off の範囲, 下端 Y(null=地面), 上端 TP から, 階数]
-  ST:[['北街区 低層部',1434,1588,-27,17.5,13.4,38,6],['北街区',1446,1520,-23,16.5,38,154,22],['南-a 低層部',1186,1398,-19.5,16.5,13.4,38,6],['南-a',1312,1392,-19,15.5,38,154,22],['南-a 南棟',1196,1262,-18.5,14.5,38,84,9],['南-b',1276,1306,-37,-20.5,null,47,9]],
-  inSite:(x,z)=>{ for(const k in PLAN.SITES) if(polyDist(PLAN.SITES[k].site,x,z)<0) return true; const q=prjXY(x,z); return q.s>1186&&q.s<1590&&q.off<-14&&q.off>-39; } };
+  /* 駅街区(2026-12-24 作り直し):[名前, s の範囲, off の範囲, 下端 TP(null=地面), 上端 TP, 階数, 平面の形 [s,off]…]
+     平面=「品川駅街区地区 都市再生特別地区(素案)の概要」(国家戦略特区 東京圏 第26回分科会 資料1)p.1 の配置図(縮尺つき)を、北口の図と京急の線で
+     重ねて読んだ点(残差 約7m)。高さ=同資料の公表値(基準 TP4.9。28階・約150m/28階・約150m/9階・約47m)と p.2 の断面図(低層部・ホテル棟。±3m)。
+     下端は、線路の上は架線の上(推定) */
+  ST:[['北街区 低層部',1426,1565,-34,16,13.4,41,6,[[1565,10],[1548,13],[1426,16],[1426,-32.5],[1537,-33.5],[1546,-27],[1563,-11]]],
+      ['北街区',1426,1548,-29.5,12,41,154.9,22,[[1548,7.5],[1426,12],[1426,-29.5],[1507,-26],[1546,-25.5]]],
+      ['南-a 低層部',1251,1403,-34,14.5,13.4,47,6,[[1403,14.5],[1251,11],[1251,-18.5],[1267,-18.9],[1270,-33.5],[1403,-33.8]]],
+      ['南-a 低層部(中)',1157,1251,-24,20,15.6,47,6,[[1251,11],[1157,20],[1157,-13],[1185,-11.5],[1251,-18.5]]],
+      ['南-a 低層部(船形)',1058,1157,-13,21,21.5,45,5,[[1157,20],[1130,21],[1104,20.5],[1080,17],[1064,12],[1058,6.5],[1062,1.5],[1074,-3],[1090,-6.5],[1125,-10.5],[1157,-13]]],
+      ['南-a',1270,1400,-32.5,8,47,154.9,21,[[1400,8],[1270,5],[1271,-32],[1280,-32.5],[1400,-31.6]]],
+      ['南-a ホテル棟',1097,1178,-9,11,47,92.5,9,[[1178,11],[1097,7],[1099,-9],[1178,-6]]],
+      ['南-b',1186,1266,-32,-13,null,52,9,[[1266,-20.5],[1210,-13.5],[1187,-13],[1187,-25.5],[1266,-32]]]],
+  AREA:[[1622,23],[1574,8.7],[1573,-11.9],[1557,-23.3],[1556,-38],[1404,-35.9],[1270,-37.5],[1172,-24.9],[1092,-13.8],[1050,-10],[1040,0],[1060,14],[1103,24],[1169,23],[1267,16],[1408,17]],   // 街区の範囲(今の建物を隠す所)
+  inSite:(x,z)=>{ for(const k in PLAN.SITES) if(polyDist(PLAN.SITES[k].site,x,z)<0) return true; const q=prjXY(x,z); return q.s>1040&&q.s<1590&&polyDist(PLAN.AREA,q.s,q.off)<0; } };
 PLAN.set=v=>{ PLAN.on=v; if(PLAN.grp) PLAN.grp.visible=v; cityLod(); };
 function cityLod(){
   const p=camera.position;
+  if(PLAN.near) PLAN.near.visible=Math.hypot(p.x+400,p.z+1480)<620*LOD_STRUCT;      // 計画のビルの細い羽根は近くだけ(遠くでは画素より細くちらつく)
   BLD_WIN_U.uAttD.value=ATT_NEAR*LOD_STRUCT;      // これより遠くの壁はバルコニーの手すりを塗る(近くは立体の付属物)
   for(const C of CITY_LODS){
     if(C.set&&(C.set==='plan')!==PLAN.on){ for(const m of C.m.concat(C.mt||[])) if(m&&m.visible) m.visible=false; if(C.attN) attDrop(C); continue; }   // 再開発の切り替えで出ない方
@@ -6203,16 +6220,17 @@ if(PLB){
       let A=0,cx=0,cz=0; for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length],w=a[0]*c[1]-c[0]*a[1]; A+=w; cx+=(a[0]+c[0])*w; cz+=(a[1]+c[1])*w;} cx/=3*A; cz/=3*A;
       let best=null; for(let i=0;i<P.length;i++){ const a=P[i],c=P[(i+1)%P.length],l=Math.hypot(c[0]-a[0],c[1]-a[1]); if(l<0.5) continue; const ux=(c[0]-a[0])/l,uz=(c[1]-a[1])/l; let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
         for(const p of P){const u=p[0]*ux+p[1]*uz,v=-p[0]*uz+p[1]*ux;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);} const ar=(u1-u0)*(v1-v0); if(!best||ar<best.ar) best={ar:ar,ux:ux,uz:uz,w:u1-u0,d:v1-v0,uc:(u0+u1)/2,vc:(v0+v1)/2}; }
-      const ox=best.uc*best.ux-best.vc*best.uz, oz=best.uc*best.uz+best.vc*best.ux, r=Math.hypot(best.w,best.d)/2, seed=Math.abs(Math.round(cx*3.1+cz*7.7))%997, pp=0.6, fh=clamp((h-pp-FS_G0[o.fs])/st,2.9,6);
+      const ox=best.uc*best.ux-best.vc*best.uz, oz=best.uc*best.uz+best.vc*best.ux, r=Math.hypot(best.w,best.d)/2, seed=(v=>{ while(o.blue&&bh(v,51)>=0.4) v=(v+1)%997; return v; })(Math.abs(Math.round(cx*3.1+cz*7.7))%997), pp=0.6,   // blue=青いガラスになる種
+         fh=clamp((h-pp-FS_G0[o.fs])/st,2.9,6);
       let c=CH.get(key); if(!c){c={B:[],bx:[1e9,-1e9,1e9,-1e9,-1e9,1e9],plan:!o.keep}; CH.set(key,c);}
       const e={P:P,h:h,l2:null,cx:cx,cz:cz,ox:ox,oz:oz,w:best.w,d:best.d,a:Math.atan2(best.uz,best.ux),ux:best.ux,uz:best.uz,hex:o.hex,wt:o.wt,seed:seed,fs:o.fs,stc:1,st:Math.min(st,60),use:o.wt===1?3:4,fh:fh,pp:pp,
         gable:false,rh:0,eave:h,roofHex:null,roofFlat:0xc6c9c8,base:base,big:true,wfl:(b,WL)=>{ for(const w of WL){ w.road=false; w.fl=0; } }};
       c.B.push(e); PLAN.b.push({n:n,P:P,base:base,h:h,st:st}); c.bx[0]=Math.min(c.bx[0],ox-r);c.bx[1]=Math.max(c.bx[1],ox+r);c.bx[2]=Math.min(c.bx[2],oz-r);c.bx[3]=Math.max(c.bx[3],oz+r);c.bx[4]=Math.max(c.bx[4],base+h);c.bx[5]=Math.min(c.bx[5],base); };
     // JR の北口の駅ビル(NK。いつも出す)。床は線路の上(2階の下端)から。白い枠と木目の縦格子の外装は 8a-6b
     for(const [n,P,a,b,st] of[['駅ビル 2〜6階',NK.B,NK.Y2-NK.SL,NK.H1,5],['駅ビル 7〜10階',NK.B2,NK.H1,NK.H2,4]]) add('N北口',n,P.map(q=>{const f=frame(q[0],q[1]);return [f.x,f.z];}),a-Y_TP,b-a,st,{fs:7,wt:2,hex:0xd9d3c6,keep:true});
-    for(const k in PLAN.SITES){ const S=PLAN.SITES[k], y0=S.tp-Y_TP; S.b.forEach((b,i)=>{ const g=Math.min(terMin(b.P),y0), hi=b.h>60; add('P西口',k+(hi?'':' 低層部'),b.P,g,y0+b.h-g,b.st,k==='D'?{fs:3,wt:1,hex:0xd9d5cb}:{fs:hi?7:3,wt:2,hex:hi?[0xc2cad0,0xcdd2d4,0xb9c4cc][(k.charCodeAt(0)+i)%3]:0xcfcbc1}); }); }
-    for(const q of PLAN.ST){ const P=[]; for(const [a,b,o] of[[q[1],q[2],q[3]],[q[2],q[1],q[4]]]){ const n=Math.max(1,Math.round(Math.abs(b-a)/25)); for(let i=0;i<=n;i++){const f=frame(a+(b-a)*i/n,o); P.push([f.x,f.z]);} }
-      const g=q[5]===null?terMin(P):q[5]-Y_TP; add('P駅',q[0],P,g,q[6]-Y_TP+(q[5]===null?4:0)-g,q[7],{fs:q[6]>45?7:3,wt:2,hex:q[6]>45?0xbfcad2:0xd2cec4}); }
+    for(const k in PLAN.SITES){ const S=PLAN.SITES[k], y0=S.tp-Y_TP; S.b.forEach((b,i)=>{ const g=Math.min(terMin(b.P),y0), hi=b.h>60; add('P西口',k+(hi?'':' 低層部'),b.P,g,y0+b.h-g,b.st,k==='D'?{fs:hi?7:3,wt:hi?2:1,hex:0xaeb6bb}:{fs:7,wt:2,hex:hi?[0xc2cad0,0xcdd2d4,0xb9c4cc][(k.charCodeAt(0)+i)%3]:0xcfcbc1}); }); }
+    for(const q of PLAN.ST){ const P=[], R=q[8]; for(let k=0;k<R.length;k++){ const a=R[k], b=R[(k+1)%R.length], n=Math.max(1,Math.round(Math.abs(b[0]-a[0])/25)); for(let i=0;i<n;i++){const f=frame(a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n); P.push([f.x,f.z]);} }
+      const g=q[5]===null?terMin(P):q[5]-Y_TP; add('P駅',q[0],P,g,q[6]-Y_TP+(q[5]===null?4:0)-g,q[7],{fs:7,wt:2,hex:0xc3ced6,blue:true}); }
   }
   /* 中・遠は単位の箱のインスタンス(まとまりごとに外接球を持たせる)。屋根は頂点カラーで少し暗く */
   const boxGeo=()=>{const P=[],N=[],I=[],C=[];
@@ -6275,8 +6293,8 @@ if(PLB){
     const AS=[];                                       // 付属物の記録(ATT_STRIDE ずつ。形は makeAtt が近くだけ作る)
     C.pend=false; C.need=[];                           // 写真の画像がまだ読めていない詰め合わせ(読めたら作り直す)
     let cur=[0,0,0,0], aw0=[0,0,0,0];                  // 今積んでいる建物の 外装の番号・壁の上端・種・基部(aBld)/壁の属性の既定(aWal)
-    const triT=(a,va,vb,vc,ta,tb,tc,n,aw)=>{ let q=TX.get(a); if(!q){q={P:[],N:[],I:[],U:[],AB:[],AW:[]};TX.set(a,q);}
-      const o=q.P.length/3; [va,vb,vc].forEach((v,j)=>{q.P.push(v[0],v[1],v[2]);q.N.push(n[0],n[1],n[2]);q.AB.push(cur[0],cur[1],cur[2],cur[3]);const w=aw?aw[j]:aw0;q.AW.push(w[0],w[1],w[2],w[3]);});
+    const triT=(a,va,vb,vc,ta,tb,tc,n,aw)=>{ let q=TX.get(a); if(!q){q={P:[],N:[],I:[],U:[],AB:[],AW:[],T:[]};TX.set(a,q);}
+      const o=q.P.length/3; [va,vb,vc].forEach((v,j)=>{q.P.push(v[0],v[1],v[2]);q.N.push(n[0],n[1],n[2]);q.AB.push(cur[0],cur[1],cur[2],cur[3]);const w=aw?aw[j]:aw0;q.AW.push(w[0],w[1],w[2],w[3]);q.T.push(c.r,c.g,c.b);});
       q.U.push(ta[0],ta[1],tb[0],tb[1],tc[0],tc[1]);
       const ux=vb[0]-va[0],uy=vb[1]-va[1],uz=vb[2]-va[2],vx=vc[0]-va[0],vy=vc[1]-va[1],vz=vc[2]-va[2];
       if((uy*vz-uz*vy)*n[0]+(uz*vx-ux*vz)*n[1]+(ux*vy-uy*vx)*n[2]>=0) q.I.push(o,o+1,o+2); else q.I.push(o,o+2,o+1);};
@@ -6300,12 +6318,20 @@ if(PLB){
       const code=b.wt+4*b.fs;
       cur=[code,y0+b.eave,b.seed,y0];
       // 壁(LOD2 の面・写真の面):面の法線から沿う向きを決め、u は面の点の最小からの距離
+      let fl2=0;                                       // LOD2 の壁の1階の印(店先・入口など)
       const faceAW=(V,n)=>{ const l=Math.hypot(n[0],n[2])||1, tx=-n[2]/l, tz=n[0]/l; let lo=1e9,hi=-1e9; const us=V.map(v=>{const u=v[0]*tx+v[2]*tz; lo=Math.min(lo,u); hi=Math.max(hi,u); return u;});
-        return us.map(u=>[u-lo,hi-lo,b.fh,128*Math.min(b.st||0,60)]); };
+        return us.map(u=>[u-lo,hi-lo,b.fh,fl2+128*Math.min(b.st||0,60)]); };
       if(b.l2){
         /* LOD2:屋根面・壁面をそのまま。屋根は上向き、壁は点の並び順のまま。傾いた屋根面は灰色(陸屋根はそのまま) */
+        /* 地面に着く壁(幅 3m 以上)に、足跡の押し出しの建物と同じ決め方で1階の印を付ける(2026-12-24。以前は店先も入口も無かった)。
+           バルコニーの印(8・16)は立体の付属物を作らないので外す */
+        const GW=[]; for(const S of b.l2){ if(S.t===1) continue; let lo=1e9, A=null, D=null, m=-1; for(const v of S.V) lo=Math.min(lo,v[1]); if(lo>1) continue; const G=S.V.filter(v=>v[1]<lo+0.5);
+          for(const g of G) for(const h of G){ const l=Math.hypot(g[0]-h[0],g[2]-h[2]); if(l>m){m=l;A=g;D=h;} } if(!(m>=3)) continue; const n=polyTri3(S.V).n, l=Math.hypot(n[0],n[2]); if(l<0.5) continue;
+          GW.push({S:S,a:[A[0],A[2]],d:[D[0],D[2]],nx:n[0]/l,nz:n[2]/l,L:m,tx:(D[0]-A[0])/m,tz:(D[2]-A[2])/m,fl:0}); }
+        wallFlags(b,GW); if(b.wt===2) for(const w of GW) if(w.road&&w.L>=8&&!(w.fl&4)) w.fl|=2;                       // 業務ビルの道路側は店先(推定)
+        for(const w of GW) w.S.fl=w.fl&~24;
         for(const S of b.l2){
-          const r=polyTri3(S.V), V=y0?S.V.map(v=>[v[0],v[1]+y0,v[2]]):S.V; let n=r.n;   // 面の点の高さは基部から
+          fl2=S.fl||0; const r=polyTri3(S.V), V=y0?S.V.map(v=>[v[0],v[1]+y0,v[2]]):S.V; let n=r.n;   // 面の点の高さは基部から
           if(S.t===1){ if(n[1]<0) n=[-n[0],-n[1],-n[2]]; }
           /* 壁は点の並び順のまま(CityGML の面は外から見て反時計回り)。以前は建物の重心から外向きに直していて、塔が敷地の隅に
              ある建物・L字の建物など 510棟 3,483面の壁が裏返り、外から見ると抜けていた(2026-12-24)。
@@ -6449,7 +6475,7 @@ if(PLB){
       const gt=facesGeo(q.P,q.N,q.I,null); gt.boundingSphere=sphere(C.bx);
       gt.setAttribute('uv',new THREE.Float32BufferAttribute(q.U,2));
       gt.setAttribute('aBld',new THREE.Float32BufferAttribute(q.AB,4));
-      gt.setAttribute('aWal',new THREE.Float32BufferAttribute(q.AW,4));
+      gt.setAttribute('aWal',new THREE.Float32BufferAttribute(q.AW,4)); gt.setAttribute('aTone',new THREE.Float32BufferAttribute(q.T,3));
       const mt=new THREE.Mesh(gt,ptxMat(a)); mt.visible=false; mt.castShadow=true; mt.receiveShadow=true; mt.layers.enable(FAR_LAYER); mt.userData.ptx=a;
       scene.add(mt); C.mt.push(mt);
     }
@@ -7058,6 +7084,76 @@ const NOWV={grp:null,plat:[],L:[[-299.3,-1705.0,3.4],[-299.1,-1685.0,4.0],[-298.
       for(const sg of[-1,1]) jrQuad(W,P(s,sg*(HW-0.3),yF),P(e,sg*(HW-0.3),yF),P(e,sg*(HW-0.3),yF+3.4),P(s,sg*(HW-0.3),yF+3.4),n.map(v=>v*sg),0xffffff); }
     if(Math.round((s-a)/8)%2===0){ const t=[Math.cos(f0.a),Math.sin(f0.a)]; for(const o of[-HW+0.45,HW-0.45].concat(STAIRS.some(w=>w.st===st&&s>w.s0-2&&s<w.s1+2)||hole?[]:[-6.4,6.4])){ const f=frame(s,o); jrBox(B,f.x,f.z,t[0],t[1],0.45,0.42,Math.abs(o)<10?y0+1.1:terH(f.x,f.z)-0.3,yF-0.8,0xbfc0bc); if(!hole) jrBox(B,f.x,f.z,t[0],t[1],0.4,0.4,yF,yF+3.6,0xd4d5d1); } } }
   const m=new THREE.Mesh(facesGeo(B.P,B.N,B.I,B.C),M(0xffffff,{vertexColors:true})), g=new THREE.Mesh(facesGeo(W.P,W.N,W.I),MAT.glass); m.name='コンコース階(再開発)'; m.castShadow=m.receiveShadow=true; G.add(m); G.add(g); G.visible=false; scene.add(G); PLAN.grp=G; }
+/* ---- 8a-9 計画のビルの外装(2026-12-24)---- 箱(8章 PLAN。ガラスの面はシェーダ)の外に、完成イメージの部品を足す。要素は公表のイメージから、寸法・色・数は推定:
+   A 地区(トヨタ・京急 2025-05-26):白い縦の羽根(裾が外へ広がる)・上から4分の1の彫り込みのテラスと斜めの帯・低層部の段々の緑
+   B-1・D 地区(国家戦略特区 第30回分科会 資料1 p.1):細い銀色の縦桟と透ける頂部/階ごとの水平の帯と柱/濃いガラスと丸い角のバルコニー
+   駅街区(同 第26回 資料1 p.1・17・19):青いガラスの2棟(南は縦の溝で4つに分かれる)・低層部は階ごとの白い床の縁と壁面緑化・木目の光る箱・
+     南の端は船の形で、上の階ほど張り出す。ホテル棟・屋上広場。C-1 地区はイメージが見つからず、A と B-1 に合わせた推定 */
+{ let B=jrB(); const B0=B, BF=jrB(), BK=jrB(), hash=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);}, GR=[0x6d8259,0x7a8f63,0x5f744d,0x879a70], WH=0xe9ecec;
+  const FB=()=>B;                                                      // いま積んでいる先(BF=近くだけ描く細い部品・BK=駅ビル。いつも出す)
+  const ccw=P=>{ let a=0; P.forEach((p,i)=>{const q=P[(i+1)%P.length];a+=p[0]*q[1]-q[0]*p[1];}); return a>0?P:P.slice().reverse(); };
+  // 多角形の辺ごと:t=沿う向き・n=外向き・L=長さ
+  const edges=P0=>{ const P=ccw(P0); return P.map((a,i)=>{ const b=P[(i+1)%P.length], L=Math.hypot(b[0]-a[0],b[1]-a[1])||1, t=[(b[0]-a[0])/L,(b[1]-a[1])/L]; return {a:a,b:b,L:L,t:t,n:[t[1],-t[0]]}; }); };
+  // 角を直角二等分に外へ出した輪(帯の外の縁)
+  const off=(P0,d)=>{ const E=edges(P0); return E.map((e,i)=>{ const f=E[(i+E.length-1)%E.length], c=e.n[0]*f.n[0]+e.n[1]*f.n[1], k=d/Math.max(0.5,1+c); return [e.a[0]+(e.n[0]+f.n[0])*k,e.a[1]+(e.n[1]+f.n[1])*k]; }); };
+  const band=(P0,d,y0,y1,hex,din)=>{ const P=ccw(P0), O=off(P,d), I=off(P,din||-0.1), n=P.length;                       // 外へ d 張り出した水平の帯(上・外・下の面)
+    for(let i=0;i<n;i++){ const j=(i+1)%n, L=Math.hypot(P[j][0]-P[i][0],P[j][1]-P[i][1])||1, nn=[(P[j][1]-P[i][1])/L,0,-(P[j][0]-P[i][0])/L], v=(q,y)=>[q[0],y,q[1]];
+      jrQuad(B,v(O[i],y0),v(O[j],y0),v(O[j],y1),v(O[i],y1),nn,hex); jrQuad(B,v(I[i],y1),v(I[j],y1),v(O[j],y1),v(O[i],y1),[0,1,0],hex); jrQuad(B,v(I[i],y0),v(I[j],y0),v(O[j],y0),v(O[i],y0),[0,-1,0],hex); } };
+  const fins=(P,step,dep,wid,y0,y1,hex,sel,near)=>{ const B=near?BF:FB(); edges(P).forEach((e,i)=>{ if(e.L<1.2||(sel&&!sel(e,i))) return; const m=Math.max(1,Math.round(e.L/step)); for(let k=0;k<m;k++){ const u=(k+0.5)/m*e.L, x=e.a[0]+e.t[0]*u+e.n[0]*dep/2, z=e.a[1]+e.t[1]*u+e.n[1]*dep/2; jrBox(B,x,z,e.t[0],e.t[1],wid/2,dep/2,y0,y1,hex); } }); };
+  const panel=(e,u0,u1,d,y0,y1,hex,T)=>{ const p=(u,y)=>[e.a[0]+e.t[0]*u+e.n[0]*d,y,e.a[1]+e.t[1]*u+e.n[1]*d]; jrQuad(T||B,p(u0,y0),p(u1,y0),p(u1,y1),p(u0,y1),[e.n[0],0,e.n[1]],hex); };
+  const green=(P,y,sel,h,d)=>{ edges(P).forEach((e,i)=>{ if(e.L<4||(sel&&!sel(e,i))) return; const m=Math.max(1,Math.round(e.L/3.2)); for(let k=0;k<m;k++){ const r=hash(k*7.3+i*31+y); if(r<0.12) continue; const u=(k+0.5)/m*e.L, w=e.L/m*0.48, dd=d||0.75; jrBox(B,e.a[0]+e.t[0]*u+e.n[0]*dd,e.a[1]+e.t[1]*u+e.n[1]*dd,e.t[0],e.t[1],w,0.35,y,y+(h||1.1)*(0.6+0.6*r),GR[Math.floor(r*39)%4]); } }); };
+  const tree=(x,y,z,r)=>{ jrBox(B,x,z,1,0,0.12,0.12,y,y+r*1.1,0x6a4f3a); const G=[[0.8,0.35],[1.25,0.95],[1.9,1.05],[2.5,0.7],[2.85,0.12]], c=Math.floor(hash(x+z)*4); for(let k=0;k<4;k++) for(let i=0;i<6;i++){ const a0=i*1.0472+x, a1=a0+1.0472, m=(a0+a1)/2, v=(q,a)=>[x+q[1]*r*Math.cos(a),y+q[0]*r,z+q[1]*r*Math.sin(a)];
+      jrQuad(B,v(G[k],a0),v(G[k],a1),v(G[k+1],a1),v(G[k+1],a0),[Math.cos(m)*0.8,k<1?-0.6:0.6,Math.sin(m)*0.8],GR[(c+k)%4]); } };
+  const roofBox=(b,k,h,hex)=>{ const E=ccw(b.P), c=E.reduce((s,p)=>[s[0]+p[0]/E.length,s[1]+p[1]/E.length],[0,0]), Q=E.map(p=>[c[0]+(p[0]-c[0])*k,c[1]+(p[1]-c[1])*k]), y=b.base+b.h; edges(Q).forEach(e=>panel(e,0,e.L,0,y-0.7,y+h,hex)); earTri(Q).forEach(t=>{ const v=t.map(i=>[Q[i][0],y+h,Q[i][1]]); jrQuad(B,v[0],v[1],v[2],v[2],[0,1,0],hex); }); };
+  const get=n=>PLAN.b.find(b=>b.n===n), F=(b,st)=>(b.h-0.6)/(st||b.st), RD=[], reg=(n,k,v)=>RD.push([n,k,v]);
+  /* ---- A 地区 ---- */
+  { const b=get('A'), y0=b.base, H=b.h, yT=y0+H; roofBox(b,0.7,4,0xb4babd);
+    edges(b.P).forEach(e=>{ if(e.L<1.2) return; const m=Math.max(1,Math.round(e.L/3)); for(let k=0;k<m;k++){ B=k%3===1?B0:BF; const u=(k+0.5)/m*e.L, at=(d,y)=>[e.a[0]+e.t[0]*u+e.n[0]*d,y,e.a[1]+e.t[1]*u+e.n[1]*d];
+      const Y=[[4.6,30],[2.4,35],[1.1,42],[0.55,52],[0.55,H+2.5]]; for(let q=0;q<4;q++){ const p=at(Y[q][0],y0+Y[q][1]), r=at(Y[q+1][0],y0+Y[q+1][1]), w=k%3===1?0.24:0.16, s=(c,d)=>[c[0]+e.t[0]*d,c[1],c[2]+e.t[1]*d], i=at(0,y0+Y[q][1]), j=at(0,y0+Y[q+1][1]);      // 羽根:裾は外へ広がる
+        jrQuad(B,s(p,-w),s(p,w),s(r,w),s(r,-w),[e.n[0],0,e.n[1]],0xf1f3f3); for(const d of[-1,1]) jrQuad(B,s(i,w*d),s(p,w*d),s(r,w*d),s(j,w*d),[e.t[0]*d,0,e.t[1]*d],0xdfe4e6); } } }); B=B0;
+    const yb=y0+H*0.745; edges(b.P).forEach(e=>{ if(e.L>20) panel(e,e.L*0.12,e.L*0.88,0.25,yb,yb+4.6,0x2b2622); const m=Math.max(1,Math.round(e.L/6)); for(let k=0;k<m;k++) for(const d of[0,1]){ const u0=(k+d*0.5)*e.L/m, u1=u0+e.L/m*0.5, P=(u,y)=>[e.a[0]+e.t[0]*u+e.n[0]*0.62,y,e.a[1]+e.t[1]*u+e.n[1]*0.62], ya=yb-9+(d?6:0), yc=yb-9+(d?0:6); jrQuad(B,P(u0,ya-0.35),P(u1,yc-0.35),P(u1,yc+0.35),P(u0,ya+0.35),[e.n[0],0,e.n[1]],0xf1f3f3); } });
+    const l=get('A 低層部'); for(let k=1;k<=3;k++){ const y=l.base+l.h*k/3.4; band(l.P,1.6,y-0.35,y,0xd9c9a4); green(l.P,y,null,1.4,1.0); } reg('A','羽根',1); }
+  /* ---- B-1 地区(2棟)・C-1 地区(推定) ---- */
+  const T=PLAN.b.filter(b=>b.n==='B-1'), mull=(b,step)=>{ const f=F(b); fins(b.P,step,0.35,0.16,b.base+12,b.base+b.h+3,0xdde3e6,null,true); fins(b.P,step*4,0.4,0.3,b.base+12,b.base+b.h+3,0xd3dce1); for(let k=3;k<b.st;k++) band(b.P,0.22,b.base+0.15+k*f-0.12,b.base+0.15+k*f+0.12,0xd3dade); band(b.P,0.4,b.base+b.h+2.6,b.base+b.h+3,0xe6eaeb); fins(b.P,9,-0.2,1.1,b.base,b.base+12,0xd2d4d2); roofBox(b,0.65,4.5,0xb9bfc2); };
+  if(T[0]) mull(T[0],1.8); for(const b of PLAN.b.filter(b=>b.n==='C-1')) mull(b,2.4);
+  if(T[1]){ const b=T[1], f=F(b); for(let k=4;k<b.st-3;k++) band(b.P,0.9,b.base+0.15+k*f-0.35,b.base+0.15+k*f+0.25,0xe4e2db); fins(b.P,5.4,0.8,0.7,b.base+18,b.base+b.h-13,0xdedbd2); fins(b.P,1.8,0.4,0.12,b.base+b.h-13,b.base+b.h+2.5,0xdfe5e8,null,true); for(let k=1;k<4;k++){ band(b.P,2.2+k*0.5,b.base+k*4.6-0.3,b.base+k*4.6,k%2?0xc98f54:0xe8e4da); green(b.P,b.base+k*4.6,null,1.0,1.6); } roofBox(b,0.6,4,0xb9bfc2); }
+  /* ---- D 地区(集合住宅。濃いガラス・バルコニーの帯) ---- */
+  { const b=get('D'), f=F(b); for(let k=3;k<b.st-1;k++){ const y=b.base+0.15+k*f; band(b.P,1.25,y-0.22,y,0xc9cdce); edges(b.P).forEach(e=>{ if(e.L>1) panel(e,-0.4,e.L+0.4,1.22,y,y+1.05,0x59656c); }); } fins(b.P,7.2,1.1,0.35,b.base+10,b.base+b.h-4,0xb9bec0); band(b.P,0.5,b.base+b.h-0.4,b.base+b.h+2.2,0x6d777d); band(b.P,2.4,b.base+9.2,b.base+9.8,0xe9e7e0); fins(b.P,6,2.0,0.6,b.base,b.base+9.2,0xe9e7e0); green(b.P,b.base+9.8,null,1.5,1.8); roofBox(b,0.6,4,0x9aa3a8); }
+  for(const n of['B-1 低層部','C-1 低層部']) for(const l of PLAN.b.filter(b=>b.n===n)){ for(let k=1;k<=3;k++){ const y=l.base+l.h*k/3-0.2; band(l.P,1.2,y-0.5,y,0xe6e2d8); if(k>1) green(l.P,y,null,1.1,0.8); } fins(l.P,6,0.9,0.5,l.base,l.base+l.h,0xd8d3c8); }
+  /* ---- 品川駅街区 ---- 西(国道側)・東(JR 側)を辺の外向きと線路の向きから分ける */
+  const side=e=>{ const q=prjXY((e.a[0]+e.b[0])/2,(e.a[1]+e.b[1])/2), g=frame(q.s,1), h=frame(q.s,0), o=e.n[0]*(g.x-h.x)+e.n[1]*(g.z-h.z), t=e.n[0]*(frame(q.s+1,0).x-h.x)+e.n[1]*(frame(q.s+1,0).z-h.z); return Math.abs(o)>Math.abs(t)?(o>0?'E':'W'):(t>0?'N':'S'); };
+  for(const n of['北街区','南-a']){ const b=get(n), f=F(b), y0=b.base, yT=y0+b.h; edges(b.P).forEach(e=>{ const d=side(e);
+      if(d==='N'||d==='S'){ const m=Math.max(1,Math.round(e.L/12)); for(let k=0;k<m;k++) panel(e,e.L*(k+0.06)/m,e.L*(k+0.94)/m,0.35,y0,yT-1,0xc4c9cc); for(let k=1;k<b.st;k++) panel(e,0,e.L,0.4,y0+k*f-0.1,y0+k*f+0.1,0xa9b0b4); } });   // 妻側は明るい灰の壁
+    for(let k=1;k<=b.st;k++) band(b.P,n==='南-a'?0.4:0.15,y0+k*f-0.2,y0+k*f+(n==='南-a'?0.25:0),n==='南-a'?0xb9c9d6:0x9fb4c6);
+    fins(b.P,3.1,0.45,0.16,y0,yT+2.6,0xc3d2de,e=>'EW'.includes(side(e)),true); fins(b.P,12.4,0.55,0.4,y0,yT+2.6,0xc9d6e0,e=>'EW'.includes(side(e))); roofBox(b,0.8,3.6,0xb3babd); }
+  // 南-a:縦の溝で4つに分かれる(溝=暗い面と両脇の白い縁)
+  { const b=get('南-a'); for(const t of[0.25,0.5,0.75]) for(const [o,sg] of[[-32.1,-1],[8-1.5*(1-t)-0.6,1]]){ const s=1270+130*t, f0=frame(s,0), c=Math.cos(f0.a), d=Math.sin(f0.a), P=frame(s,o+sg*0.7); jrBox(B,P.x,P.z,c,d,1.3,0.25,b.base,b.base+b.h+0.2,0x2f3b45); for(const k of[-1.6,1.6]){ const Q=frame(s+k,o+sg*0.9); jrBox(B,Q.x,Q.z,c,d,0.3,0.55,b.base,b.base+b.h+3,0xe3e8ea); } } }
+  // 低層部:階ごとの白い床の縁・西は壁面緑化と木目の光る箱・東は水平のルーバー
+  for(const b of PLAN.b.filter(b=>/^(北街区|南-a) 低層部/.test(b.n))){ const boat=/船形/.test(b.n), N=b.st, f=(b.h-0.5)/N, y0=b.base, z=[];
+    for(let k=0;k<=N;k++){ const y=y0+k*f, d=boat?0.6+k*k*0.16:1.1; band(b.P,d,y-0.45,y+0.15,k===N?0xf0f1ef:WH,-0.2); if(k>0) green(b.P,y+0.15,e=>side(e)==='W',k===N?1.5:1.0,Math.max(0.5,d-0.5)); }      // 船形:上の階ほど張り出す
+    edges(b.P).forEach((e,i)=>{ const d=side(e); if(e.L<6) return;
+      if(d==='W') for(let k=0;k<N;k++){ const m=Math.max(1,Math.round(e.L/2.4)); for(let j=0;j<m;j++){ const g=hash(i*13+k*5.7+Math.floor(j/5)*3.1+y0), r=hash(i*7+k*3.3+j*1.9); if(g<0.5) panel(e,e.L*j/m,e.L*(j+0.94)/m,0.3,y0+k*f+0.3+f*0.5*r*g,y0+(k+1)*f-0.7-f*0.25*r,GR[Math.floor(r*97)%4]); } }                                  // 壁面緑化
+      if(d==='E'&&!boat) for(let k=0;k<N;k++) for(let j=0;j<5;j++) panel(e,0,e.L,0.55,y0+k*f+0.4+j*f*0.17,y0+k*f+0.4+j*f*0.17+0.22,0xdfe3e4); }); }
+  const lit=(s0,s1,o,y0,y1)=>{ const n=Math.round((s1-s0)/1.1), sg=o<0?-1:1; for(let k=0;k<n;k++){ const f=frame(s0+(k+0.5)*(s1-s0)/n,o+sg*0.35); jrBox(B,f.x,f.z,Math.cos(f.a),Math.sin(f.a),0.14,0.35,y0,y1,k%2?0xe8d6ae:0xdcc596); } for(const y of[y0,y1]){ const f=frame((s0+s1)/2,o+sg*0.3); jrBox(B,f.x,f.z,Math.cos(f.a),Math.sin(f.a),(s1-s0)/2+0.4,0.7,y-0.3,y+0.3,0x7d766a,true); } };   // 木目の光る箱(縦格子)
+  const TP=v=>v-Y_TP; lit(1514,1532,-34.3,TP(19),TP(37)); lit(1428,1450,-33.6,TP(15),TP(30)); lit(1382,1402,-34.9,TP(15),TP(29)); lit(1364,1396,-32.6,TP(47.6),TP(54)); lit(1273,1290,-34.7,TP(25),TP(42));
+  // 船形の先:上の階の床が線路の先へ延びる庇と、地面からの V 字の柱
+  { const P=(s,o,y)=>{const f=frame(s,o);return [f.x,TP(y),f.z];}; for(const [y,h,x] of[[39,0.6,0xf0f1ef],[37.6,0.25,0xc9ced0]]) { jrQuad(B,P(1064,14,y),P(1056,1,y),P(1026,3.5,y-2),P(1040,11,y-1.2),[0,1,0],x); jrQuad(B,P(1064,14,y-h),P(1056,1,y-h),P(1026,3.5,y-2-h),P(1040,11,y-1.2-h),[0,-1,0],x); for(const [a,b] of[[[1056,1,0],[1026,3.5,2]],[[1026,3.5,2],[1040,11,1.2]],[[1040,11,1.2],[1064,14,0]]]) { const p=P(a[0],a[1],y-a[2]-h), q=P(b[0],b[1],y-b[2]-h); jrQuad(B,p,q,[q[0],q[1]+h,q[2]],[p[0],p[1]+h,p[2]],[q[2]-p[2],0,-(q[0]-p[0])].map(v=>v/Math.hypot(q[2]-p[2],q[0]-p[0])),x); } }
+    PLAN.vcol=[]; for(const [s,o,s2,o2] of[[1046,-9.5,1054,1.5],[1046,-9.5,1036,3]]){ const g=frame(s,o), a=[g.x,terH(g.x,g.z),g.z], q=P(s2,o2,36.6); PLAN.vcol.push([s,o]); for(const k of[-0.45,0.45]) { const w=0.45, n=[1,0,0]; jrQuad(B,[a[0]-w,a[1],a[2]+k],[a[0]+w,a[1],a[2]+k],[q[0]+w,q[1],q[2]+k],[q[0]-w,q[1],q[2]+k],[0,0,Math.sign(k)],0xd9dcdb); jrQuad(B,[a[0]+Math.sign(k)*w,a[1],a[2]-0.45],[a[0]+Math.sign(k)*w,a[1],a[2]+0.45],[q[0]+Math.sign(k)*w,q[1],q[2]+0.45],[q[0]+Math.sign(k)*w,q[1],q[2]-0.45],[Math.sign(k),0,0],0xd2d5d4); } } }
+  // ホテル棟:階ごとのバルコニーの帯/南-b:水平の帯と緑のパネル
+  { const b=get('南-a ホテル棟'), f=F(b); for(let k=1;k<=b.st;k++) band(b.P,1.3,b.base+k*f-0.25,b.base+k*f+(k<b.st?0:0.5),0xe6e9ea); fins(b.P,5,1.2,0.25,b.base,b.base+b.h,0xcfd6da); roofBox(b,0.7,3.5,0xb3babd);
+    const c=get('南-b'), g=F(c); for(let k=1;k<=c.st;k++) band(c.P,0.8,c.base+k*g-0.5,c.base+k*g+0.1,0xdfe1df); fins(c.P,7.5,0.7,0.5,c.base,c.base+c.h,0xc9cbc8); edges(c.P).forEach((e,i)=>{ if(side(e)==='W') for(let k=2;k<c.st;k++) for(let j=0;j<8;j++) if(hash(j*5+k*11)<0.3) panel(e,e.L*(j+0.08)/8,e.L*(j+0.92)/8,0.5,c.base+k*g+0.2,c.base+(k+1)*g-0.6,GR[(j+k)%4]); }); roofBox(c,0.6,3,0xb3babd); }
+  // 屋上広場(中央・南):木の床・芝・木/低層部の屋上の緑
+  { const y=TP(47)-0.55, R=(s0,s1,o0,o1,h,hex)=>{ for(let s=s0;s<s1;s+=12){ const e=Math.min(s1,s+12), f=frame((s+e)/2,(o0+o1)/2); jrBox(B,f.x,f.z,Math.cos(f.a),Math.sin(f.a),(e-s)/2+0.05,Math.abs(o1-o0)/2,y,y+h,hex); } }; R(1184,1266,-9,8,0.1,0xb58f66); for(let k=0;k<6;k++) R(1186+k*13,1195+k*13,k%2?2:-8,k%2?8:-3,0.5,0x73994f);
+    for(let k=0;k<16;k++){ const f=frame(1187+k*5,k%2?5.5+hash(k)*2:-6.5+hash(k)*2); tree(f.x,y+0.5,f.z,1.5+hash(k+9)*0.9); } for(let k=0;k<9;k++){ const f=frame(1068+k*3.2,6+Math.sin(k*2.4)*5); tree(f.x,TP(45)-0.5,f.z,1.4+hash(k+3)*0.7); } for(let k=0;k<12;k++){ const f=frame(1430+k*9.5,-31); tree(f.x,TP(41)-0.5,f.z,1.2+hash(k+5)*0.5); } }
+  // 地上:国道側の柱の列とガラスの店先(線路・道路の面に掛からない所だけ)
+  PLAN.cols=[]; for(const [s0,s1,oc,og,yB] of[[1272,1402,-32,-24,13.4],[1430,1536,-31.5,-24,13.4]]) for(let s=s0;s<=s1;s+=10){ const f=frame(s,oc), g=terH(f.x,f.z); if(!roadHit(f.x,f.z,0.6)&&!inKQ(f.x,f.z,1)&&!SG_DECK.some(d=>d.inside(s,oc,-1)&&false)){ jrBox(B,f.x,f.z,Math.cos(f.a),Math.sin(f.a),0.55,0.55,g-0.2,TP(yB),0xc6c8c4); PLAN.cols.push([s,oc]); } }
+  /* 北口の駅ビル(いつも出す。外観の公表イメージは見つからず推定):階ごとの明るい床の縁・大きな枠・2階の入口のガラス・6階のテラスの植栽と木 */
+  B=BK; { const b=get('駅ビル 2〜6階'), c=get('駅ビル 7〜10階'); for(const q of[b,c]){ const f=F(q); for(let k=0;k<=q.st;k++) band(q.P,k===0||k===q.st?1.1:0.7,q.base+k*f-0.32,q.base+k*f+(k===q.st?1.1:0.18),0xe7e3da); fins(q.P,14.5,0.95,0.75,q.base,q.base+q.h+0.5,0xe7e3da); }
+    fins(b.P,1.6,0.42,0.12,b.base+F(b)*1.05,b.base+b.h-0.6,0xb08a62,e=>side(e)==='N',false);
+    green(b.P,b.base+b.h+0.4,null,1.0,-1.2); for(let k=0;k<7;k++) for(const o of[33,146]){ const f=frame(1448+k*11,o); if(o<100||k<8) tree(f.x,b.base+b.h-0.4,f.z,1.3+hash(k+o)*0.6); } }
+  B=B0;
+  const mk=(Q,nm,par)=>{ const m=new THREE.Mesh(facesGeo(Q.P,Q.N,Q.I,Q.C),M(0xffffff,{vertexColors:true,side:THREE.DoubleSide})); m.name=nm; m.castShadow=m.receiveShadow=true; par.add(m); return m; };
+  mk(B0,'計画のビルの外装',PLAN.grp); const mf=mk(BF,'計画のビルの外装(近く)',PLAN.grp); mk(BK,'北口の駅ビルの外装',scene); PLAN.near=mf; PLAN.fac=B0.I.length/3; }
 
 //@@PART 78
 /* ============ 8b. 夜の灯り ============

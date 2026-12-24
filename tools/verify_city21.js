@@ -2,7 +2,7 @@
 //   京王版 verify_city.js のうち品川に当てはまる項目を、線区の値(交差鉄道・玉川上水など)を外して書き直したもの。基準は検証側が持つ。
 //   使い方: node tools/verify_city21.js [keikyu_shinagawa_3d.html]
 const path = process.argv[2] || 'keikyu_shinagawa_3d.html';
-const X = require('./stub_three')(path, 'CITY:CITY,CITY_LODS:CITY_LODS,cityLod:cityLod,PLAN:PLAN,NOWV:NOWV,SG_DECK:SG_DECK,MNT:MNT,ROADS_PL:ROADS_PL,BRG:BRG,JRL:JRL,jrAt:jrAt,' +
+const X = require('./stub_three')(path, 'CITY:CITY,CITY_LODS:CITY_LODS,bldWinPatch:bldWinPatch,cityLod:cityLod,PLAN:PLAN,NOWV:NOWV,SG_DECK:SG_DECK,MNT:MNT,ROADS_PL:ROADS_PL,BRG:BRG,JRL:JRL,jrAt:jrAt,' +
   'RD_CARS:RD_CARS,RD_LANES:RD_LANES,stepRoadCars:stepRoadCars,carsDraw:carsDraw,PEDS:PEDS,SIDEWALKS:SIDEWALKS,pedPos:pedPos,stepPeds:stepPeds,surfH:surfH,terH:terH,' +
   'NK:NK,JRP:JRP,JRS:JRS,'+
   'prjXY:prjXY,frame:frame,railY:railY,deckHalf:deckHalf,cutHalf:cutHalf,DECK_END:DECK_END,DOM:DOM,VIA_COLS:VIA_COLS,GRD_S:GRD_S,STA:STA,LOOP:LOOP,camera:camera,waterHit:waterHit,Y_TP:Y_TP');
@@ -143,12 +143,24 @@ ok('建物の数・木の数', B.length >= REF.BLD && T.length >= REF.TREE, '≥
   const c = B.filter((b) => b.texHex !== null && b.texHex !== undefined), w = c.filter((b) => { const r = b.texHex >> 16, g = (b.texHex >> 8) & 255, q = b.texHex & 255; return Math.max(r, g, q) < REF.TEX.DARK || q > r * REF.TEX.BLUE; });
   ok('写真から取った壁の色', c.length >= REF.TEX.B && w.length <= c.length * 0.03, '≥' + REF.TEX.B + '棟・黒や真っ青が 3% 以下', c.length + '棟・外れ ' + w.length);
 }
+{ // 外装のシェーダのカメラの位置:three r128 は Lambert の材質に cameraPosition を渡さない(0 のまま)。自前の uCam がカメラの位置そのものを指すか。写真の材質にも近くの外装があるか
+  const mk = (photo) => { const m = { userData: {} }; X.bldWinPatch(m, photo); const sh = { uniforms: {}, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <color_fragment>\n#include <emissivemap_fragment>\n#include <dithering_fragment>' }; m.onBeforeCompile(sh); return sh; }, a = mk(false), b = mk(true);
+  ok('外装の距離とカメラの位置', [a, b].every((s) => !/cameraPosition/.test(s.fragmentShader) && /uniform vec3 uCam/.test(s.fragmentShader) && s.uniforms.uCam && s.uniforms.uCam.value === X.camera.position) && /mix\(phC,diffuseColor\.rgb,nb\)/.test(b.fragmentShader), 'uCam=カメラの位置・写真の壁も近くは外装', 'OK');
+  let n = 0, t = 0; for (const C of X.CITY_LODS) for (const q of C.B || []) if (q.l2) { t++; if (q.l2.some((S) => (S.fl || 0) & 71)) n++; }
+  ok('LOD2 の建物の1階(店先・入口・扉)', n >= t * 0.7, '≥70%の棟', n + '/' + t + '棟');
+}
 { // 再開発(計画):敷地の面積・高さ・階数・切り替え
   const S = X.PLAN.SITES, b = [], a = []; for (const k in REF.PLAN) { const s = S[k], r = REF.PLAN[k]; if (!s) { b.push(k + ' が無い'); continue; } const m = s.b.reduce((p, q) => q.h > p.h ? q : p), A = area(s.site), e = A / r[0] - 1; a.push(k + ' ' + (e * 100).toFixed(1) + '%');
     if (Math.abs(e) > REF.AREA) b.push(k + ' 面積 ' + A.toFixed(0)); if (Math.abs(s.tp + m.h - r[1]) > REF.TOP || m.st !== r[2]) b.push(k + ' 高さ ' + (s.tp + m.h) + ' ' + m.st + '階'); for (const q of s.b) for (const p of q.P) if (polyD(s.site, p[0], p[1]) > 2) b.push(k + ' の建物が敷地の外'); }
   ok('再開発の敷地の面積・高さ・階数', !b.length, '公表の面積 ±' + REF.AREA * 100 + '%・高さ・階数が一致', b[0] || a.join(' '));
   const st = X.PLAN.ST, c = []; for (const k in REF.ST) { const q = st.find((r) => r[0] === k); if (!q || Math.abs(q[6] - 0 - REF.ST[k][0]) > 5 && Math.abs(q[6] - q[5] - REF.ST[k][0]) > 5) c.push(k + ' 高さ'); }
   ok('品川駅街区の高さ', !c.length, '公表 150・150・47m(±5m)', c[0] || '一致');
+  // 品川駅街区:配置図・断面図(国家戦略特区 第26回分科会 資料1 p.1〜2)から読んだ範囲[s0, s1]・低層部とホテル棟の上端(基準 TP4.9+図の高さ。±4m)
+  const G = { '北街区': [1426, 1548, 154.9], '南-a': [1270, 1400, 154.9], '南-a ホテル棟': [1097, 1178, 92.5], '北街区 低層部': [1426, 1565, 41], '南-a 低層部(船形)': [1058, 1157, 45], '南-b': [1186, 1266, 52] }, d = [];
+  for (const k in G) { const b = X.PLAN.b.find((q) => q.n === k); if (!b) { d.push(k + ' が無い'); continue; } const q = b.P.map((p) => X.prjXY(p[0], p[1]).s), z = b.base + b.h - X.Y_TP * -1; if (Math.abs(Math.min(...q) - G[k][0]) > 12 || Math.abs(Math.max(...q) - G[k][1]) > 12) d.push(k + ' ' + Math.min(...q).toFixed(0) + '〜' + Math.max(...q).toFixed(0)); if (Math.abs(z - G[k][2]) > 4) d.push(k + ' 上端 TP' + z.toFixed(1)); }
+  // 線路(京急・JR)の上の床の下端は、京急のレール面から 7.4m(架線柱の頂部)以上
+  let lo = 1e9; for (const b of X.PLAN.b) if (/低層部/.test(b.n) && /街区|南-a/.test(b.n)) for (const p of b.P) { const q = X.prjXY(p[0], p[1]); lo = Math.min(lo, b.base - X.railY(q.s)); }
+  ok('駅街区の棟の位置・高さ・線路の上の余裕', !d.length && lo >= 7.4 && X.PLAN.vcol.concat(X.PLAN.cols).every(([s, o]) => { const f = X.frame(s, o); return !X.jrAt(f.x, f.z, 2.2) && Math.abs(o) > (s > 1319 ? 17 : X.deckHalf(s)); }), '図 ±12m・上端 ±4m・レール面から ≥7.4m・柱が線路に無い', d[0] || lo.toFixed(2) + 'm・柱 ' + X.PLAN.cols.length + '本');
   const vis = () => { const v = { plan: 0, old: 0 }; X.camera.position.set(-300, 120, -1400); X.cityLod(); for (const C of X.CITY_LODS) if (C.set) for (const m of C.m) if (m && m.visible) v[C.set]++; return v; };
   X.PLAN.set(false); const o = vis(); X.PLAN.set(true); const n = vis(); X.PLAN.set(false); const e = vis();
   ok('再開発 ON/OFF', o.plan === 0 && o.old > 0 && n.plan > 0 && n.old === 0 && e.plan === 0 && e.old > 0, 'ON=計画だけ・OFF=現況だけ', 'OFF 計画' + o.plan + '/現況' + o.old + '・ON 計画' + n.plan + '/現況' + n.old);
